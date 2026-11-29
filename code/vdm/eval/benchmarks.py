@@ -34,6 +34,7 @@ READOUT = {
     "A0": "lm_option_logits",
     "A1": "lm_option_logits",
     "a2": "lm_option_logits",     # answer SFT: trained through the LM head
+    "a2k": "lm_option_logits",    # same, on the varied-K corpus
     "a2_8b": "lm_option_logits",
 }
 

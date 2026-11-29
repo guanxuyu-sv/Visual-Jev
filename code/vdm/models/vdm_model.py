@@ -120,16 +120,27 @@ class VDM(nn.Module):
         device: str = "cuda",
         attn_implementation: str = "sdpa",
         with_heads: bool = True,
+        device_map: str | dict | None = None,
+        max_memory: dict | None = None,
     ):
+        """`device_map` (e.g. "auto" with `max_memory`) splits the backbone over
+        several GPUs for evaluation when one card cannot hold it; `device` must
+        then name the card that holds the embeddings, normally "cuda:0"."""
         super().__init__()
         self.model_path = model_path
         self.device_str = device
         self.processor = AutoProcessor.from_pretrained(model_path)
         self.tokenizer = self.processor.tokenizer
         self.config = AutoConfig.from_pretrained(model_path)
-        self.backbone = Qwen3VLForConditionalGeneration.from_pretrained(
-            model_path, dtype=dtype, attn_implementation=attn_implementation
-        ).to(device)
+        if device_map is None:
+            self.backbone = Qwen3VLForConditionalGeneration.from_pretrained(
+                model_path, dtype=dtype, attn_implementation=attn_implementation
+            ).to(device)
+        else:
+            self.backbone = Qwen3VLForConditionalGeneration.from_pretrained(
+                model_path, dtype=dtype, attn_implementation=attn_implementation,
+                device_map=device_map, max_memory=max_memory,
+            )
         self.backbone.eval()
         hidden = self.config.text_config.hidden_size
         self.heads = DecisionHeads(hidden).to(device=device, dtype=torch.float32) if with_heads else None
@@ -187,15 +198,17 @@ class VDM(nn.Module):
         questions: Sequence[dict],
         shared_context: str = "",
     ) -> PreparedGroup:
-        """Tokenize one image with N questions into a prefix + N suffixes.
+        """Tokenize one image (or a list of images) with N questions into a
+        prefix + N suffixes.
 
         `questions` entries need `instruction`, `candidates` (or qtype "claim")
-        and `qtype`.
+        and `qtype`; `list_options=False` leaves the option lines out.
         """
-        pre_txt = prefix_text(shared_context)
+        images = list(image) if isinstance(image, (list, tuple)) else [image]
+        pre_txt = prefix_text(shared_context, n_images=len(images))
         # The processor expands <|image_pad|> to the real number of visual
         # tokens; we run it on the prefix text alone so the expansion is shared.
-        enc = self.processor(text=[pre_txt], images=[image], return_tensors="pt")
+        enc = self.processor(text=[pre_txt], images=images, return_tensors="pt")
         prefix_ids = enc["input_ids"][0]
         pixel_values = enc["pixel_values"]
         image_grid_thw = enc["image_grid_thw"]
@@ -205,10 +218,13 @@ class VDM(nn.Module):
         qtypes: list[str] = []
         n_options: list[int] = []
         for q in questions:
-            opts = CLAIM_OPTIONS if q["qtype"] == "claim" else list(q["candidates"])
+            # a claim item may carry its options reordered (option-permutation
+            # robustness); without them it reads the fixed CLAIM_OPTIONS order
+            opts = (CLAIM_OPTIONS if q["qtype"] == "claim" and not q.get("candidates")
+                    else list(q["candidates"]))
             if len(opts) > K_MAX:
                 raise ValueError(f"{len(opts)} options exceeds K_MAX={K_MAX}; reject, do not truncate")
-            suf_txt = suffix_text(q["instruction"], opts, q["qtype"])
+            suf_txt = suffix_text(q["instruction"], opts, q["qtype"], q.get("list_options", True))
             suf = self.tokenizer(suf_txt, add_special_tokens=False)["input_ids"]
             suffix_ids.append(torch.tensor(suf, dtype=torch.long))
             qtypes.append(q["qtype"])
@@ -258,7 +274,8 @@ class VDM(nn.Module):
         """Turn the readout-position hidden state into logits for each output type."""
         out: dict[str, torch.Tensor] = {}
         lm_logits = self.lm_head(hidden_last.to(self.dtype))
-        out["lm_option_logits"] = lm_logits.index_select(-1, self._option_ids).float()
+        option_ids = self._option_ids.to(lm_logits.device)    # differs under a split device_map
+        out["lm_option_logits"] = lm_logits.index_select(-1, option_ids).float()
         if self.keep_full_lm_logits:
             # answer-SFT trains the LM head over the whole vocabulary, not over
             # a pre-restricted option set; the restriction belongs at readout.
