@@ -38,6 +38,18 @@ VARIANTS = {
     # extra training it sits on top of.
     "a2": dict(lambda_a=0.0, lambda_r=0.0, lambda_c=0.0, unknown_slot=False,
                use_masked=False, readout="lm"),
+    # Probability-targeted continuations (paper appendix): continuations of a trained answer-SFT run
+    # (--init_ckpt), same data, LoRA, budget and hyperparameters, differing
+    # only in the objective.  c_full continues a2's own full-vocabulary CE and
+    # is the control for "it just trained longer".
+    "c_full": dict(lambda_a=0.0, lambda_r=0.0, lambda_c=0.0, unknown_slot=False,
+                   use_masked=False, readout="lm", lm_loss="full"),
+    "c_ce": dict(lambda_a=0.0, lambda_r=0.0, lambda_c=0.0, unknown_slot=False,
+                 use_masked=False, readout="lm", lm_loss="cand_ce"),
+    "c_brier": dict(lambda_a=0.0, lambda_r=0.0, lambda_c=0.0, unknown_slot=False,
+                    use_masked=False, readout="lm", lm_loss="cand_brier"),
+    "c_ce_perm": dict(lambda_a=0.0, lambda_r=0.0, lambda_c=0.0, unknown_slot=False,
+                      use_masked=False, readout="lm", lm_loss="cand_ce", permute_options=True),
 }
 
 
@@ -48,6 +60,7 @@ class Cfg:
     lambda_c: float = 0.1
     rank_margin: float = 1.0
     readout: str = "head"          # "head" = decision head, "lm" = answer SFT
+    lm_loss: str = "full"          # with readout "lm": full | cand_ce | cand_brier
     option_token_ids: object = None
 
 
@@ -61,7 +74,12 @@ def build_model(args) -> VDM:
     # rather than hidden (plan 7.3).
     for p in m.backbone.parameters():
         p.requires_grad_(False)
-    if args.lora_r > 0:
+    if getattr(args, "init_ckpt", None):
+        # continue a trained run: its LoRA deltas, still trainable
+        from peft import PeftModel
+        m.backbone = PeftModel.from_pretrained(m.backbone, os.path.join(args.init_ckpt, "lora"),
+                                               is_trainable=True)
+    elif args.lora_r > 0:
         from peft import LoraConfig, get_peft_model
         lc = LoraConfig(
             r=args.lora_r, lora_alpha=args.lora_alpha, lora_dropout=args.lora_dropout,
@@ -106,6 +124,7 @@ def main():
     ap.add_argument("--lambda_r", type=float, default=None)
     ap.add_argument("--lambda_c", type=float, default=None)
     ap.add_argument("--tag", default=None, help="label recorded in the checkpoint config")
+    ap.add_argument("--init_ckpt", default=None, help="run dir whose lora/ is continued (stage D2)")
     args = ap.parse_args()
 
     set_seed(args.seed)
@@ -116,7 +135,9 @@ def main():
         lambda_c=spec["lambda_c"] if args.lambda_c is None else args.lambda_c,
     )
     cfg.readout = spec.get("readout", "head")
-    print(f"lambdas: a={cfg.lambda_a} r={cfg.lambda_r} c={cfg.lambda_c} readout={cfg.readout}", flush=True)
+    cfg.lm_loss = spec.get("lm_loss", "full")
+    print(f"lambdas: a={cfg.lambda_a} r={cfg.lambda_r} c={cfg.lambda_c} readout={cfg.readout} "
+          f"lm_loss={cfg.lm_loss} init={args.init_ckpt}", flush=True)
 
     items = []
     for f in args.train_items:
@@ -142,7 +163,8 @@ def main():
     ds = ItemDataset(items)
     sampler = PairedSampler(items, args.batch_size, seed=args.seed)
     coll = Collator(m.processor, m.tokenizer, m.image_token_id,
-                    with_unknown_slot=spec["unknown_slot"])
+                    with_unknown_slot=spec["unknown_slot"],
+                    permute_options=spec.get("permute_options", False))
     dl = DataLoader(ds, batch_sampler=sampler, collate_fn=coll,
                     num_workers=args.num_workers, pin_memory=True, persistent_workers=args.num_workers > 0)
 

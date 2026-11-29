@@ -1,0 +1,30 @@
+{
+ "gqa_val": {
+  "requests": 1499,
+  "http_errors": 0,
+  "p50_s": 0.06158605311065912,
+  "p95_s": 0.08007848099805415,
+  "mean_questions_per_request": 5.14076050700467
+ },
+ "snli_ve": {
+  "requests": 851,
+  "http_errors": 0,
+  "p50_s": 0.052859202958643436,
+  "p95_s": 0.06501109595410526,
+  "mean_questions_per_request": 2.3501762632197414
+ },
+ "textvqa_k8": {
+  "requests": 2055,
+  "http_errors": 0,
+  "p50_s": 0.08650850201956928,
+  "p95_s": 0.11186986602842808,
+  "mean_questions_per_request": 1.2165450121654502
+ },
+ "tallyqa": {
+  "requests": 498,
+  "http_errors": 0,
+  "p50_s": 0.04366574087180197,
+  "p95_s": 0.05080396798439324,
+  "mean_questions_per_request": 1.0
+ }
+}

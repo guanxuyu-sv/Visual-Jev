@@ -1,0 +1,8 @@
+{
+ "images": 2531,
+ "questions": 5180,
+ "simple": 4273,
+ "images_dropped_overlap": 255,
+ "questions_dropped_overlap": 568,
+ "complex": 907
+}

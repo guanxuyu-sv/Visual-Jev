@@ -66,6 +66,34 @@ def answer_sft_loss(lm_logits: torch.Tensor, labels: torch.Tensor,
     return (nll * mask.float()).sum() / mask.float().sum()
 
 
+def candidate_lm_loss(lm_logits: torch.Tensor, labels: torch.Tensor, mask: torch.Tensor,
+                      option_token_ids: torch.Tensor, n_options: list[int], kind: str) -> torch.Tensor:
+    """Proper scores on the candidate distribution the deployed system reads.
+
+    The LM-head logits of the option letters are normalised over each row's
+    own options -- exactly the readout -- and scored there: "cand_ce" is the
+    negative log probability of the label, "cand_brier" the summed squared
+    error sum_k (p_k - 1[k=y])^2, not divided by K.  Unlike answer_sft_loss,
+    probability the model puts on tokens outside the options costs nothing
+    here, which is the difference stage D2 has to keep in view.
+    """
+    if mask.sum() == 0:
+        return lm_logits.sum() * 0.0
+    ids = option_token_ids.to(lm_logits.device)
+    z = lm_logits.float().index_select(-1, ids)
+    logp = masked_log_softmax(z, n_options)
+    tgt = labels.clamp(min=0)
+    if kind == "cand_ce":
+        per = -logp.gather(1, tgt[:, None]).squeeze(1)
+    elif kind == "cand_brier":
+        p = logp.exp()
+        onehot = torch.zeros_like(p).scatter_(1, tgt[:, None], 1.0)
+        per = ((p - onehot) ** 2).sum(1)
+    else:
+        raise ValueError(kind)
+    return (per * mask.float()).sum() / mask.float().sum()
+
+
 def decision_loss(logits: torch.Tensor, labels: torch.Tensor, mask: torch.Tensor,
                   n_options: list[int]) -> torch.Tensor:
     if mask.sum() == 0:
@@ -145,8 +173,14 @@ def total_loss(out: dict, batch: dict, cfg) -> tuple[torch.Tensor, dict[str, flo
     qtypes, n_opts = batch["qtypes"], batch["n_options"]
     if getattr(cfg, "readout", "head") == "lm":
         dev = out["lm_logits"].device
-        l_dec = answer_sft_loss(out["lm_logits"], batch["labels"].to(dev),
-                                batch["decision_mask"].to(dev), cfg.option_token_ids)
+        kind = getattr(cfg, "lm_loss", "full")
+        if kind == "full":
+            l_dec = answer_sft_loss(out["lm_logits"], batch["labels"].to(dev),
+                                    batch["decision_mask"].to(dev), cfg.option_token_ids)
+        else:
+            l_dec = candidate_lm_loss(out["lm_logits"], batch["labels"].to(dev),
+                                      batch["decision_mask"].to(dev), cfg.option_token_ids,
+                                      n_opts, kind)
         parts = {"dec": float(l_dec.detach()), "total": float(l_dec.detach())}
         return l_dec, parts
     z = decision_logits(out, qtypes, n_opts)

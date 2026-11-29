@@ -1,0 +1,74 @@
+{
+ "item_id": "f004a03b66b3359b:orig",
+ "checkpoint": "a2_s0",
+ "benchmark": "snli_ve",
+ "statement": "Two men enjoy doing karate.",
+ "gold": "not determined by the image",
+ "temperature": 1.356556144168783,
+ "threshold_5pct": 0.8777520971115146,
+ "orders": [
+  {
+   "options": [
+    "supported by the image",
+    "contradicted by the image",
+    "not determined by the image"
+   ],
+   "probs": [
+    0.0810399920295451,
+    0.029410350618477275,
+    0.8895496573519777
+   ]
+  },
+  {
+   "options": [
+    "contradicted by the image",
+    "not determined by the image",
+    "supported by the image"
+   ],
+   "probs": [
+    0.05407349407131823,
+    0.7825454385884272,
+    0.16338106734025457
+   ],
+   "perm": [
+    1,
+    2,
+    0
+   ]
+  },
+  {
+   "options": [
+    "contradicted by the image",
+    "supported by the image",
+    "not determined by the image"
+   ],
+   "probs": [
+    0.05533687124039012,
+    0.06653510036333973,
+    0.8781280283962702
+   ],
+   "perm": [
+    1,
+    0,
+    2
+   ]
+  },
+  {
+   "options": [
+    "supported by the image",
+    "not determined by the image",
+    "contradicted by the image"
+   ],
+   "probs": [
+    0.08326097110394728,
+    0.8334780577921054,
+    0.08326097110394728
+   ],
+   "perm": [
+    0,
+    2,
+    1
+   ]
+  }
+ ]
+}

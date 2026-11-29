@@ -1,0 +1,306 @@
+{
+ "protocol": "stage C ts_local T and thresholds, frozen; flips between execution paths",
+ "matrix": {
+  "ckpt": "a2_s0 (merged)",
+  "benchmark_thresholds": "gqa_val",
+  "T": 1.6953060033749732,
+  "thresholds": {
+   "0.05": 0.8025673084682121,
+   "0.1": 0.3475061386426116
+  },
+  "pairs": {
+   "S0 vs S1": {
+    "n": 1920,
+    "argmax_flip_rate": 0.0015625,
+    "accept_flip@0.05": 0.005729166666666666,
+    "accept_flip@0.1": 0.0,
+    "n_argmax_flips": 3,
+    "n_accept_flips@0.05": 11,
+    "n_accept_flips@0.1": 0
+   },
+   "S0 vs S2": {
+    "n": 1920,
+    "argmax_flip_rate": 0.0005208333333333333,
+    "accept_flip@0.05": 0.00625,
+    "accept_flip@0.1": 0.0,
+    "n_argmax_flips": 1,
+    "n_accept_flips@0.05": 12,
+    "n_accept_flips@0.1": 0
+   },
+   "S0 vs S3": {
+    "n": 1920,
+    "argmax_flip_rate": 0.0,
+    "accept_flip@0.05": 0.007291666666666667,
+    "accept_flip@0.1": 0.0,
+    "n_argmax_flips": 0,
+    "n_accept_flips@0.05": 14,
+    "n_accept_flips@0.1": 0
+   },
+   "S1 vs S2": {
+    "n": 1920,
+    "argmax_flip_rate": 0.0010416666666666667,
+    "accept_flip@0.05": 0.0078125,
+    "accept_flip@0.1": 0.0,
+    "n_argmax_flips": 2,
+    "n_accept_flips@0.05": 15,
+    "n_accept_flips@0.1": 0
+   },
+   "S1 vs S3": {
+    "n": 1920,
+    "argmax_flip_rate": 0.0015625,
+    "accept_flip@0.05": 0.0078125,
+    "accept_flip@0.1": 0.0,
+    "n_argmax_flips": 3,
+    "n_accept_flips@0.05": 15,
+    "n_accept_flips@0.1": 0
+   },
+   "S2 vs S3": {
+    "n": 1920,
+    "argmax_flip_rate": 0.0005208333333333333,
+    "accept_flip@0.05": 0.004166666666666667,
+    "accept_flip@0.1": 0.0,
+    "n_argmax_flips": 1,
+    "n_accept_flips@0.05": 8,
+    "n_accept_flips@0.1": 0
+   }
+  }
+ },
+ "parity": {
+  "B1_k": {
+   "gqa_val": {
+    "HF vs vLLM-APCoff": {
+     "n": 2048,
+     "argmax_flip_rate": 0.00439453125,
+     "accept_flip@0.05": 0.0166015625,
+     "accept_flip@0.1": 0.00537109375,
+     "n_argmax_flips": 9,
+     "n_accept_flips@0.05": 34,
+     "n_accept_flips@0.1": 11
+    },
+    "HF vs vLLM-APCon": {
+     "n": 2048,
+     "argmax_flip_rate": 0.0048828125,
+     "accept_flip@0.05": 0.0146484375,
+     "accept_flip@0.1": 0.0068359375,
+     "n_argmax_flips": 10,
+     "n_accept_flips@0.05": 30,
+     "n_accept_flips@0.1": 14
+    },
+    "vLLM-APCoff vs vLLM-APCon": {
+     "n": 2048,
+     "argmax_flip_rate": 0.00341796875,
+     "accept_flip@0.05": 0.01171875,
+     "accept_flip@0.1": 0.00634765625,
+     "n_argmax_flips": 7,
+     "n_accept_flips@0.05": 24,
+     "n_accept_flips@0.1": 13
+    }
+   },
+   "snli_ve": {
+    "HF vs vLLM-APCoff": {
+     "n": 632,
+     "argmax_flip_rate": 0.00949367088607595,
+     "accept_flip@0.05": 0.015822784810126583,
+     "accept_flip@0.1": 0.014240506329113924,
+     "n_argmax_flips": 6,
+     "n_accept_flips@0.05": 10,
+     "n_accept_flips@0.1": 9
+    },
+    "HF vs vLLM-APCon": {
+     "n": 632,
+     "argmax_flip_rate": 0.00949367088607595,
+     "accept_flip@0.05": 0.011075949367088608,
+     "accept_flip@0.1": 0.0189873417721519,
+     "n_argmax_flips": 6,
+     "n_accept_flips@0.05": 7,
+     "n_accept_flips@0.1": 12
+    },
+    "vLLM-APCoff vs vLLM-APCon": {
+     "n": 632,
+     "argmax_flip_rate": 0.00949367088607595,
+     "accept_flip@0.05": 0.004746835443037975,
+     "accept_flip@0.1": 0.011075949367088608,
+     "n_argmax_flips": 6,
+     "n_accept_flips@0.05": 3,
+     "n_accept_flips@0.1": 7
+    }
+   },
+   "tallyqa": {
+    "HF vs vLLM-APCoff": {
+     "n": 160,
+     "argmax_flip_rate": 0.01875,
+     "accept_flip@0.05": 0.00625,
+     "accept_flip@0.1": 0.01875,
+     "n_argmax_flips": 3,
+     "n_accept_flips@0.05": 1,
+     "n_accept_flips@0.1": 3
+    },
+    "HF vs vLLM-APCon": {
+     "n": 160,
+     "argmax_flip_rate": 0.00625,
+     "accept_flip@0.05": 0.0,
+     "accept_flip@0.1": 0.025,
+     "n_argmax_flips": 1,
+     "n_accept_flips@0.05": 0,
+     "n_accept_flips@0.1": 4
+    },
+    "vLLM-APCoff vs vLLM-APCon": {
+     "n": 160,
+     "argmax_flip_rate": 0.0125,
+     "accept_flip@0.05": 0.00625,
+     "accept_flip@0.1": 0.00625,
+     "n_argmax_flips": 2,
+     "n_accept_flips@0.05": 1,
+     "n_accept_flips@0.1": 1
+    }
+   },
+   "textvqa_k8": {
+    "HF vs vLLM-APCoff": {
+     "n": 479,
+     "argmax_flip_rate": 0.0,
+     "accept_flip@0.05": 0.0,
+     "accept_flip@0.1": 0.0,
+     "n_argmax_flips": 0,
+     "n_accept_flips@0.05": 0,
+     "n_accept_flips@0.1": 0
+    },
+    "HF vs vLLM-APCon": {
+     "n": 479,
+     "argmax_flip_rate": 0.0020876826722338203,
+     "accept_flip@0.05": 0.0,
+     "accept_flip@0.1": 0.0,
+     "n_argmax_flips": 1,
+     "n_accept_flips@0.05": 0,
+     "n_accept_flips@0.1": 0
+    },
+    "vLLM-APCoff vs vLLM-APCon": {
+     "n": 479,
+     "argmax_flip_rate": 0.0020876826722338203,
+     "accept_flip@0.05": 0.0,
+     "accept_flip@0.1": 0.0,
+     "n_argmax_flips": 1,
+     "n_accept_flips@0.05": 0,
+     "n_accept_flips@0.1": 0
+    }
+   }
+  },
+  "a2_s0": {
+   "gqa_val": {
+    "HF vs vLLM-APCoff": {
+     "n": 2048,
+     "argmax_flip_rate": 0.00244140625,
+     "accept_flip@0.05": 0.0068359375,
+     "accept_flip@0.1": 0.00048828125,
+     "n_argmax_flips": 5,
+     "n_accept_flips@0.05": 14,
+     "n_accept_flips@0.1": 1
+    },
+    "HF vs vLLM-APCon": {
+     "n": 2048,
+     "argmax_flip_rate": 0.0029296875,
+     "accept_flip@0.05": 0.00927734375,
+     "accept_flip@0.1": 0.0,
+     "n_argmax_flips": 6,
+     "n_accept_flips@0.05": 19,
+     "n_accept_flips@0.1": 0
+    },
+    "vLLM-APCoff vs vLLM-APCon": {
+     "n": 2048,
+     "argmax_flip_rate": 0.00146484375,
+     "accept_flip@0.05": 0.00732421875,
+     "accept_flip@0.1": 0.00048828125,
+     "n_argmax_flips": 3,
+     "n_accept_flips@0.05": 15,
+     "n_accept_flips@0.1": 1
+    }
+   },
+   "snli_ve": {
+    "HF vs vLLM-APCoff": {
+     "n": 632,
+     "argmax_flip_rate": 0.004746835443037975,
+     "accept_flip@0.05": 0.020569620253164556,
+     "accept_flip@0.1": 0.007911392405063292,
+     "n_argmax_flips": 3,
+     "n_accept_flips@0.05": 13,
+     "n_accept_flips@0.1": 5
+    },
+    "HF vs vLLM-APCon": {
+     "n": 632,
+     "argmax_flip_rate": 0.007911392405063292,
+     "accept_flip@0.05": 0.020569620253164556,
+     "accept_flip@0.1": 0.014240506329113924,
+     "n_argmax_flips": 5,
+     "n_accept_flips@0.05": 13,
+     "n_accept_flips@0.1": 9
+    },
+    "vLLM-APCoff vs vLLM-APCon": {
+     "n": 632,
+     "argmax_flip_rate": 0.0031645569620253164,
+     "accept_flip@0.05": 0.0189873417721519,
+     "accept_flip@0.1": 0.012658227848101266,
+     "n_argmax_flips": 2,
+     "n_accept_flips@0.05": 12,
+     "n_accept_flips@0.1": 8
+    }
+   },
+   "tallyqa": {
+    "HF vs vLLM-APCoff": {
+     "n": 160,
+     "argmax_flip_rate": 0.0125,
+     "accept_flip@0.05": 0.0,
+     "accept_flip@0.1": 0.0,
+     "n_argmax_flips": 2,
+     "n_accept_flips@0.05": 0,
+     "n_accept_flips@0.1": 0
+    },
+    "HF vs vLLM-APCon": {
+     "n": 160,
+     "argmax_flip_rate": 0.0125,
+     "accept_flip@0.05": 0.0,
+     "accept_flip@0.1": 0.0,
+     "n_argmax_flips": 2,
+     "n_accept_flips@0.05": 0,
+     "n_accept_flips@0.1": 0
+    },
+    "vLLM-APCoff vs vLLM-APCon": {
+     "n": 160,
+     "argmax_flip_rate": 0.025,
+     "accept_flip@0.05": 0.0,
+     "accept_flip@0.1": 0.0,
+     "n_argmax_flips": 4,
+     "n_accept_flips@0.05": 0,
+     "n_accept_flips@0.1": 0
+    }
+   },
+   "textvqa_k8": {
+    "HF vs vLLM-APCoff": {
+     "n": 479,
+     "argmax_flip_rate": 0.0020876826722338203,
+     "accept_flip@0.05": 0.0020876826722338203,
+     "accept_flip@0.1": 0.0020876826722338203,
+     "n_argmax_flips": 1,
+     "n_accept_flips@0.05": 1,
+     "n_accept_flips@0.1": 1
+    },
+    "HF vs vLLM-APCon": {
+     "n": 479,
+     "argmax_flip_rate": 0.0041753653444676405,
+     "accept_flip@0.05": 0.0020876826722338203,
+     "accept_flip@0.1": 0.0020876826722338203,
+     "n_argmax_flips": 2,
+     "n_accept_flips@0.05": 1,
+     "n_accept_flips@0.1": 1
+    },
+    "vLLM-APCoff vs vLLM-APCon": {
+     "n": 479,
+     "argmax_flip_rate": 0.0020876826722338203,
+     "accept_flip@0.05": 0.0,
+     "accept_flip@0.1": 0.0,
+     "n_argmax_flips": 1,
+     "n_accept_flips@0.05": 0,
+     "n_accept_flips@0.1": 0
+    }
+   }
+  }
+ }
+}

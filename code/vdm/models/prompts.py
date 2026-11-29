@@ -28,34 +28,42 @@ CLAIM_OPTIONS = [
 ]
 
 
-def prefix_text(shared_context: str = "") -> str:
-    """System turn + user turn opener + the image + any public context.
+def prefix_text(shared_context: str = "", n_images: int = 1) -> str:
+    """System turn + user turn opener + the image(s) + any public context.
 
-    The image and the shared context are the only things every question in a
-    batch has in common, so the prefix ends immediately after them.
+    The images and the shared context are the only things every question in a
+    batch has in common, so the prefix ends immediately after them.  With more
+    than one image they appear in order, so a question's "[image 2]" is the
+    second one.
     """
     ctx = f"\n{shared_context.strip()}" if shared_context.strip() else ""
+    images = "<|vision_start|><|image_pad|><|vision_end|>" * n_images
     return (
         f"<|im_start|>system\n{SYSTEM}<|im_end|>\n"
         f"<|im_start|>user\n"
-        f"<|vision_start|><|image_pad|><|vision_end|>{ctx}"
+        f"{images}{ctx}"
     )
 
 
-def suffix_text(instruction: str, options: Sequence[str], qtype: str = "choice") -> str:
+def suffix_text(instruction: str, options: Sequence[str], qtype: str = "choice",
+                list_options: bool = True) -> str:
     """Per-question continuation, ending at the readout position.
 
     The final token is the colon of "Answer:"; the decision is read from the
     hidden state there, and the LM-head baseline reads the next-token logits of
     " A"/" B"/... at the same position.  Both readouts therefore see exactly the
     same context, which is what makes B1 vs. B2 an isolated comparison.
+
+    `list_options=False` is for questions whose options are printed inside the
+    image (MMMU-Pro vision): the letters are still scored, but not restated.
     """
     lines = [f"\n\nQuestion: {instruction.strip()}"]
     if qtype == "claim":
         lines.append("Decide whether the statement above is:")
-    lines.append("Options:")
-    for i, o in enumerate(options):
-        lines.append(f"{LETTERS[i]}. {o}")
+    if list_options:
+        lines.append("Options:")
+        for i, o in enumerate(options):
+            lines.append(f"{LETTERS[i]}. {o}")
     lines.append("Reply with the single letter of the correct option.")
     body = "\n".join(lines)
     return f"{body}<|im_end|>\n<|im_start|>assistant\nAnswer:"

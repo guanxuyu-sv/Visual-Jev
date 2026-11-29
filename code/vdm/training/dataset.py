@@ -81,19 +81,30 @@ class Collator:
     """Tokenize, pad right, and record where each sample's readout sits."""
 
     def __init__(self, processor, tokenizer, image_token_id: int, k_max: int = 16,
-                 with_unknown_slot: bool = False, max_len: int = 1400):
+                 with_unknown_slot: bool = False, max_len: int = 1400,
+                 permute_options: bool = False):
         self.processor = processor
         self.tokenizer = tokenizer
         self.image_token_id = image_token_id
         self.k_max = k_max
         self.with_unknown_slot = with_unknown_slot
         self.max_len = max_len
+        # Option-order augmentation: each item is shown in a fresh random order
+        # with its label moved along, so the order carries no information.
+        self.permute_options = permute_options
 
     def __call__(self, batch: list[dict]) -> dict:
         texts, images = [], []
         metas = []
         for it in batch:
             opts = CLAIM_OPTIONS if it["qtype"] == "claim" else list(it["candidates"])
+            if self.permute_options and it["label"] is not None and len(opts) > 1:
+                perm = list(range(len(opts)))
+                random.shuffle(perm)
+                opts = [opts[j] for j in perm]
+                it = dict(it, label=perm.index(it["label"]))
+                if it["qtype"] == "claim":
+                    it["candidates"] = opts
             if self.with_unknown_slot and it["qtype"] == "choice":
                 opts = opts + ["none of the above / cannot be determined"]
             txt = prefix_text(it["shared_context"]) + suffix_text(it["instruction"], opts, it["qtype"])
