@@ -1,0 +1,140 @@
+{
+ "repeat": {
+  "API_luna": {
+   "gqa_val": {
+    "n": 1500,
+    "same_argmax": 1.0,
+    "identical_probs": 1.0,
+    "tv": 0.0
+   },
+   "snli_ve": {
+    "n": 1500,
+    "same_argmax": 1.0,
+    "identical_probs": 1.0,
+    "tv": 0.0
+   },
+   "tallyqa": {
+    "n": 496,
+    "same_argmax": 1.0,
+    "identical_probs": 1.0,
+    "tv": 0.0
+   }
+  },
+  "API_jev": {
+   "gqa_val": {
+    "n": 1484,
+    "same_argmax": 0.9919137466307277,
+    "identical_probs": 0.6071428571428571,
+    "tv": 0.008861185983827494
+   },
+   "snli_ve": {
+    "n": 1492,
+    "same_argmax": 0.9725201072386059,
+    "identical_probs": 0.306970509383378,
+    "tv": 0.02074396782841823
+   },
+   "tallyqa": {
+    "n": 484,
+    "same_argmax": 0.8966942148760331,
+    "identical_probs": 0.11570247933884298,
+    "tv": 0.03727272727272727
+   }
+  }
+ },
+ "bundling": {
+  "gqa_val": {
+   "1": {
+    "n": 1,
+    "consistent": 1.0
+   },
+   "2-3": {
+    "n": 162,
+    "consistent": 0.9753086419753086
+   },
+   "4+": {
+    "n": 5249,
+    "consistent": 0.954848542579539
+   }
+  },
+  "snli_ve": {
+   "1": {
+    "n": 181,
+    "consistent": 0.8287292817679558
+   },
+   "2-3": {
+    "n": 718,
+    "consistent": 0.8760445682451253
+   },
+   "4+": {
+    "n": 469,
+    "consistent": 0.8763326226012793
+   }
+  }
+ },
+ "rounding": {
+  "API_luna": {
+   "gqa_val": {
+    "n": 7663,
+    "top_is_one": 0.4237243899256166,
+    "distinct_top": 74
+   },
+   "snli_ve": {
+    "n": 2000,
+    "top_is_one": 0.277,
+    "distinct_top": 63
+   },
+   "textvqa_k8": {
+    "n": 2498,
+    "top_is_one": 0.7566052842273819,
+    "distinct_top": 81
+   },
+   "tallyqa": {
+    "n": 496,
+    "top_is_one": 0.0625,
+    "distinct_top": 71
+   },
+   "tallyqa_l": {
+    "n": 5174,
+    "top_is_one": 0.29300347893312717,
+    "distinct_top": 79
+   }
+  },
+  "API_jev": {
+   "gqa_val": {
+    "n": 7540,
+    "top_is_one": 0.38488063660477456,
+    "distinct_top": 71
+   },
+   "snli_ve": {
+    "n": 1987,
+    "top_is_one": 0.12279818822345244,
+    "distinct_top": 66
+   },
+   "textvqa_k8": {
+    "n": 2497,
+    "top_is_one": 0.8414096916299559,
+    "distinct_top": 64
+   },
+   "tallyqa": {
+    "n": 484,
+    "top_is_one": 0.08677685950413223,
+    "distinct_top": 78
+   },
+   "tallyqa_l": {
+    "n": 5033,
+    "top_is_one": 0.22551162328631036,
+    "distinct_top": 78
+   }
+  }
+ },
+ "cost": {
+  "API_luna": {
+   "usd": 1.3367011999999712,
+   "requests": 19016
+  },
+  "API_jev": {
+   "usd": 0.0,
+   "requests": 19091
+  }
+ }
+}

@@ -1,0 +1,78 @@
+{
+ "API_luna": {
+  "gqa_val": {
+   "items": 7706,
+   "failed": 43
+  },
+  "snli_ve": {
+   "items": 2000,
+   "failed": 0
+  },
+  "textvqa_k8": {
+   "items": 2500,
+   "failed": 2
+  },
+  "tallyqa": {
+   "items": 498,
+   "failed": 2
+  },
+  "tallyqa_l": {
+   "items": 5180,
+   "failed": 6
+  },
+  "perm_gqa_val": {
+   "items": 16341,
+   "failed": 70
+  },
+  "perm_snli_ve": {
+   "items": 4104,
+   "failed": 0
+  },
+  "perm_textvqa_k8": {
+   "items": 5226,
+   "failed": 0
+  },
+  "perm_tallyqa": {
+   "items": 1014,
+   "failed": 0
+  }
+ },
+ "API_jev": {
+  "gqa_val": {
+   "items": 7706,
+   "failed": 166
+  },
+  "snli_ve": {
+   "items": 2000,
+   "failed": 13
+  },
+  "textvqa_k8": {
+   "items": 2500,
+   "failed": 3
+  },
+  "tallyqa": {
+   "items": 498,
+   "failed": 14
+  },
+  "tallyqa_l": {
+   "items": 5180,
+   "failed": 147
+  },
+  "perm_gqa_val": {
+   "items": 16341,
+   "failed": 348
+  },
+  "perm_snli_ve": {
+   "items": 4104,
+   "failed": 27
+  },
+  "perm_textvqa_k8": {
+   "items": 5226,
+   "failed": 9
+  },
+  "perm_tallyqa": {
+   "items": 1014,
+   "failed": 39
+  }
+ }
+}
