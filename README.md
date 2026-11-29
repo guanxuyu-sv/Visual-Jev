@@ -80,7 +80,7 @@ To use **visual-jev-8b**, append:
 --adapter guanxuyu/visual-jev-8b-answer-sft
 ```
 
-The 8B adapter needs about twice the memory. It reaches **89.3%** macro accuracy in the API comparison, and **0.780 vs. 0.761** for 4B in the separate ablation evaluation below. These evaluations use different TallyQA subsets and their macro averages are not interchangeable.
+The 8B adapter needs about twice the memory. On the paper's held-out test images it reaches **89.3%** four-benchmark macro accuracy, against **88.5%** for 4B.
 
 </details>
 
@@ -94,7 +94,7 @@ python code/examples/calibrate.py fit   --scores calib.jsonl --risk 0.05 0.1 --o
 python code/examples/calibrate.py apply --scores new.jsonl --calibration calibration.json --risk 0.05
 ```
 
-`apply` accepts the answers whose calibrated top probability clears the threshold and marks the rest for review. Fit on data from the task you deploy on: a temperature carried over from another task calibrates clearly worse. The thresholds are empirical, not guarantees; in our measurements they held their targets on held-out questions given several hundred calibration questions, and missed them with 160. Keep the option order fixed between fitting and deployment, because reordering the same options changes some accept-or-review decisions. The 8B model card lists the temperatures we fitted per benchmark (`temperatures.json`).
+`apply` accepts the answers whose calibrated top probability clears the threshold and marks the rest for review. Fit on data from the task you deploy on: a temperature carried over from another task calibrates clearly worse. The thresholds are empirical, not guarantees: in the paper, a frozen 5% cutoff realized **5.3%** risk on held-out TallyQA images, and **10.8%** when fitted on only 160 calibration questions. Keep the option order fixed between fitting and deployment, because reordering the same options changes **17%** of SNLI-VE accept-or-review decisions even after calibration. The 8B model card lists the temperatures we fitted per benchmark (`temperatures.json`).
 
 </details>
 
@@ -102,11 +102,13 @@ python code/examples/calibrate.py apply --scores new.jsonl --calibration calibra
 
 | Finding | Evidence from the paper |
 | --- | --- |
-| **Use the existing LM head.** | Answer SFT and a matched typed linear decision head both reach **0.761** four-benchmark macro accuracy. The head has no consistent advantage across three seeds. |
-| **Fine-tune for the target task.** | The 4B backbone rises from **0.706 → 0.761** macro accuracy after answer supervision. Most of the gain is on GQA and SNLI-VE, the task families represented in training; held-out TextVQA and TallyQA change little. |
-| **Share work across questions.** | With **32 questions per image**, shared-prefix batching reaches **5.7 ms amortized per question**, versus **50.7 ms** for independent serial execution and **19.3 ms** for batching without prefix reuse. |
+| **Fine-tune for the target task.** | Answer SFT raises the 4B model's macro accuracy from **83.4% → 88.5%** and error-discrimination AUROC from **0.834 → 0.890**. Gains concentrate on the trained task families; TextVQA is near ceiling and 4B counting accuracy declines. |
+| **Use the existing LM head.** | With matched training, the LM-head readout reaches **0.889** macro accuracy (NLL 0.304) against **0.884** (NLL 0.332) for a typed decision head. |
+| **Calibrate per task, but test the thresholds.** | Temperature scaling lowers NLL and ECE, yet frozen confidence cutoffs still exceed their nominal error targets on held-out images. |
+| **Decisions are less stable than accuracy.** | Reordering the options keeps mean accuracy within about a point but changes **17%** of SNLI-VE accept-or-review decisions. Hosted APIs are also sensitive to order, and the Jev API changes its top answer on some identical repeated requests. |
+| **Share work across questions.** | At **32 questions per image**, the shared prefix cuts time per question from **20.5 → 5.6 ms** (**3.7×**) on identical weights. vLLM prefix caching uses **24.3%** of the KV memory and wins under load at 8 questions per image. |
 
-<sub>The table above uses the paper’s ablation evaluation, with a shorter TallyQA subset than the hosted-API comparison. Timing: RTX 5090, bfloat16, 32 questions sharing one image.</sub>
+<sub>Held-out test images from GQA, SNLI-VE, TextVQA and TallyQA; Qwen3-VL-4B; one RTX 5090, bfloat16. Every number comes from [`data/v3`](data/v3) through `code/reports/make_tables_v3.py`.</sub>
 
 <details>
 <summary><b>Architecture · shared context, isolated decisions</b></summary>
@@ -120,25 +122,18 @@ The image and shared text form a cached prefix. Each branch reads only its own q
 </details>
 
 <details>
-<summary><b>Efficiency · what the 8.9× throughput gain means</b></summary>
+<summary><b>Efficiency · four execution paths on the same weights</b></summary>
 
-The **8.9×** comparison is a throughput result: the shared batch of 32 finishes in about **182 ms**. Its 5.7 ms figure is the batch time divided by 32, not the latency of one independently arriving request. At `N = 1`, prefix sharing adds overhead (**82.9 ms** versus **48.1 ms** independent). At `N = 32`, peak allocated memory rises from **8.40 to 10.10 GiB**. The speedup comes from both parallel question execution and reuse of visual context.
+![Time per question, KV memory and p95 latency under load for HF full sequences, HF shared prefix, vLLM without and with prefix caching](assets/figures/serving.png)
 
-This is also how we interpret Jev's speed: parallel decisions over shared context can improve throughput, while batching one question does not make the same model's single request faster. A smaller backbone can lower absolute inference cost. In our matched 32-question shared-batch measurement, **4B takes 5.7 ms/question** and **8B takes 7.3 ms/question**, with macro accuracy of **0.761** and **0.780**, respectively. This model-size comparison is separate from the execution-path gain; we did not measure the latency of another Jev service.
+The paper compares four paths on the same merged weights and images: **S0** HF full sequences, **S1** HF shared prefix (Visual Jev), **S2** vLLM without prefix caching and **S3** vLLM with prefix caching.
 
-### Execution sweep
+- **One group at a time (a).** At `N = 32`, S1 takes **5.6 ms** per question against **20.5 ms** for S0; S3 takes **7.0 ms** and S2 **19.0 ms**. At `N = 1`, prefix sharing adds overhead. The shared figure is the batch time divided by `N`, a throughput measure, not the latency of one independently arriving request.
+- **Memory (b).** S1 copies the prefix state into every question branch; S3 stores shared blocks once, so a group needs **24.3%** of S1's KV memory and about **6×** as many groups fit in a fixed budget.
+- **Sustained load (c, d).** Replaying one Poisson arrival schedule, S3 still keeps up at 16.2 groups/s with 8 questions per image, while S1 saturates at 10.9. With 32 questions per image S1 saturates later (5.6 against 4.9 groups/s).
+- **Same decisions.** Over 1,920 questions, S1, S2 and S3 change 3, 1 and 0 argmax decisions relative to S0.
 
-![Warm amortized time per question versus the number of questions sharing an image](assets/figures/sweep.png)
-
-Warm amortized time per question as more questions share an image. Color identifies the reused computation; solid lines are batched paths and dashed lines are serial paths.
-
-### Accuracy and execution cost
-
-![Macro accuracy against amortized time per question at one and 32 questions](assets/figures/frontier.png)
-
-At `N = 1`, prefix sharing adds overhead. At `N = 32`, it moves each backbone left on the cost axis without changing its training state. Hollow and filled markers separate the original backbone from answer SFT; blue and orange separate 4B and 8B.
-
-Timings are synchronized warm measurements on one RTX 5090 in bfloat16. They start from an in-memory decoded image and include preprocessing, transfer, and execution. Image decoding, disk and network I/O, and serving queues are excluded. See the [paper](https://arxiv.org/abs/2609.25845) for the full protocol and limitations.
+Timings include image processing and prefill on one RTX 5090 in bfloat16, on a shared machine. See the [paper](https://arxiv.org/abs/2609.25845) for the full protocol and limitations.
 
 </details>
 
@@ -146,15 +141,13 @@ Timings are synchronized warm measurements on one RTX 5090 in bfloat16. They sta
 
 ## Corrections & evaluation notes
 
-The first paper version has image-resolution and TallyQA-overlap corrections; the risk-threshold implementation was also corrected. The headline results above are unaffected.
+The [current paper version (v2)](https://arxiv.org/abs/2609.25845) corrects two statements in v1 and documents a fixed threshold bug. The numbers on this page are from v2.
 
 <details>
-<summary><b>Read the corrections and their measured impact</b></summary>
+<summary><b>What changed since v1 and its measured impact</b></summary>
 
-Two statements in the paper's first version are wrong; the results above are unaffected.
-
-- **Image resolution.** The paper states a budget of 196 visual tokens (`max_pixels = 200,704`). The code sets that through an image-processor attribute which the Transformers release we used ignores, so every training, evaluation and timing run used the processor's default, which keeps native resolution: a 500×500 GQA image becomes 256 visual tokens. All execution paths still agree with each other. The quickstart's `--max-pixels` has no effect for the same reason.
-- **TallyQA is not entirely unseen.** Comparing image content, 46 of the 498 TallyQA images (9.2%) are copies of GQA training images. Accuracy on them is not higher (0.341 against 0.366 on the others for the 4B adapter), so the overlap does not inflate the held-out results, but those images are not unseen.
+- **Image resolution.** v1 stated a budget of 196 visual tokens (`max_pixels = 200,704`). The code set that through an image-processor attribute which the Transformers release we used ignores, so every training, evaluation and timing run used the processor's default, which keeps native resolution: a 500×500 GQA image becomes 256 visual tokens. All execution paths still agree with each other, and v2 states the actual resolution. The quickstart's `--max-pixels` has no effect for the same reason.
+- **TallyQA overlap.** In v1's 498-question TallyQA subset, 46 images (9.2%) are copies of GQA training images. Accuracy on them is not higher (0.341 against 0.366 on the others for the 4B adapter). v2's main counting benchmark is rebuilt from the full TallyQA test release with every image matching a GQA training image removed; the short subset is reported separately.
 
 The risk-threshold code also had a bug, now fixed: when several questions tied at the threshold confidence, it could pick a cut inside the tie, and the resulting threshold then admitted the whole tied group, exceeding the target on the calibration data. Thresholds now fall only between distinct confidence values (`code/tests/test_threshold.py`). Ties are rare in the adapters' continuous probabilities: re-running the 4B and 8B threshold analysis with the fix moved 4 of 48 thresholds, changing coverage by at most 0.4 points and realized risk by at most 0.001. Rounded or discretized probabilities tie far more often and are affected much more.
 
@@ -169,17 +162,18 @@ Follow [REPRODUCE.md](REPRODUCE.md) for datasets, training, evaluation, and the 
 
 Follow the [end-to-end reproduction guide](REPRODUCE.md) for the exact environment, dataset layout, commands, and evaluation settings. The workflow is:
 
-1. Obtain the source datasets and build the question records for GQA, SNLI-VE, TextVQA, and TallyQA.
-2. Train the answer-supervised LoRA system and the matched head controls. The published [4B adapter](https://huggingface.co/guanxuyu/visual-jev-4b-answer-sft) contains the recommended system's LoRA weights.
-3. Run predictions on the four evaluation sets, score them, and regenerate the paper's tables and figures with `code/reports/`.
+1. Obtain the source datasets and build the question records for GQA, SNLI-VE, TextVQA, and TallyQA (full test release, de-duplicated against GQA training images).
+2. Train the answer-supervised LoRA system, the matched head controls and the probability-targeted continuations. The published [4B](https://huggingface.co/guanxuyu/visual-jev-4b-answer-sft) and [8B](https://huggingface.co/guanxuyu/visual-jev-8b-answer-sft) adapters contain the recommended system's LoRA weights.
+3. Predict on the four evaluation sets and their option reorderings, run the calibration, stability and serving studies, and regenerate every table with `code/reports/make_tables_v3.py`.
 
-The scored outputs in `data/` let you inspect the reported numbers without a GPU. Reproducing the predictions requires the source datasets, backbone weights, and a GPU.
+`python code/reports/make_tables_v3.py` regenerates all of the paper's tables and quoted numbers from [`data/v3`](data/v3) without a GPU; the output matches the arXiv v2 source byte for byte. Reproducing the predictions requires the source datasets, backbone weights, and a GPU. Per-question predictions are not yet published.
 
 ```text
-code/vdm/               data building, training, and evaluation
-code/examples/          minimal inference example
+code/vdm/               data building, training, evaluation and serving benchmarks
+code/examples/          minimal inference and calibration examples
 code/reports/           tables and figure generation
-data/                   scored experimental outputs
+data/v3/                scored results behind the current paper (v2)
+data/                   scored results behind v1
 site/                   website source and build scripts
 docs/index.html         generated GitHub Pages site
 assets/figures/         README figures and the bottle demo image
