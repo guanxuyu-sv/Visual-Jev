@@ -915,6 +915,9 @@ section{
 .b-null i{
   background:var(--null)
 }
+.b-teal i{
+  background:var(--teal)
+}
 .drow .val{
   font:13px var(--mono);
   min-width:78px;
@@ -2055,7 +2058,7 @@ footer{
   <div class="pair">
     <div class="cell win"><div class="metric-label">DECISION QUALITY</div><div class="n">__API_4B_PCT__<small>%</small></div><div class="k">4B macro accuracy<br><a href="#apis">Measured against hosted APIs ↗</a></div></div>
     <div class="cell win"><div class="metric-label">ACCURACY ADVANTAGE</div><div class="n">+__API_GAIN_OPENAI__<small>pp</small></div><div class="k">over OpenAI Decisions<br>Same held-out questions</div></div>
-    <div class="cell win"><div class="metric-label">SHARED EXECUTION</div><div class="n">__TOTAL__<small>×</small></div><div class="k">throughput vs. independent serial execution<br>32 questions / image · RTX 5090</div></div>
+    <div class="cell win"><div class="metric-label">SHARED EXECUTION</div><div class="n">{{vj:srv.S1.speedup32}}<small>×</small></div><div class="k">faster per question than full sequences<br>32 questions / image · RTX 5090</div></div>
   </div>
 </div>
 
@@ -2079,8 +2082,7 @@ footer{
       <tbody>__API_ROWS__</tbody>
     </table>
   </div>
-  <p class="note" style="padding-inline:0">__API_PROTOCOL__ The ablation table in the <a href="#quality">Accuracy section</a> uses the short TallyQA
-  subset instead, so its macro averages differ from these. Models: TypeSafe
+  <p class="note" style="padding-inline:0">__API_PROTOCOL__ Models: TypeSafe
   <span class="mono">jev-1.14.0</span>, whose image input TypeSafe marks as not yet production quality;
   <span class="mono">openai/gpt-6-luna-decisions-20261006</span>; queried November 2026.</p>
   </details>
@@ -2128,26 +2130,33 @@ footer{
 <section id="cost">
   <div class="shead"><span class="eyebrow">04 / Shared execution</span><h2>The gain appears when questions share an image</h2></div>
   <div class="prose">
-    <p>At 32 questions, shared-prefix batching takes <span class="mono">__MS_SHARED__ ms</span> per question
-    on an amortized basis, versus <span class="mono">__MS_IND__ ms</span> for independent serial runs. Both
-    batching and prefix reuse contribute to the <span class="mono">__TOTAL__×</span> difference.</p>
+    <p>The paper runs the same merged weights and images through four execution paths: <strong>S0</strong> HF full
+    sequences, <strong>S1</strong> HF shared prefix (Visual Jev), <strong>S2</strong> vLLM without and <strong>S3</strong>
+    vLLM with prefix caching. At 32 questions per image, the shared prefix takes
+    <span class="mono">{{vj:srv.S1.cold.32.msq}} ms</span> per question against
+    <span class="mono">{{vj:srv.S0.cold.32.msq}} ms</span> for full sequences, a
+    <span class="mono">{{vj:srv.S1.speedup32}}×</span> speedup.</p>
   </div>
-  <div class="decomp" id="decomp"></div>
-  <div class="figure-grid">
-    <figure class="paper-figure"><img src="paper_frontier.png" width="1134" height="550" loading="lazy"
-      alt="Paper figure comparing macro accuracy and amortized time at one and 32 questions for 4B and 8B original and fine-tuned models">
-      <figcaption><strong>Accuracy × cost.</strong> Training moves points up; sharing and batching move them left when N=32.
-      <a class="figure-link" href="paper_frontier.png">View full size ↗</a></figcaption></figure>
-    <figure class="paper-figure"><img src="paper_sweep.png" width="592" height="467" loading="lazy"
-      alt="Paper figure showing amortized milliseconds per question as more questions share the image, with shared prefix batching improving most">
-      <figcaption><strong>Concurrency sweep.</strong> The advantage grows as more independent questions share an image.
-      <a class="figure-link" href="paper_sweep.png">View full size ↗</a></figcaption></figure>
+  <div class="decomp" id="decomp">
+    <div class="drow"><span class="lab">S0 · HF full sequences</span><span class="bar b-null"><i style="width:100%"></i></span><span class="val">{{vj:srv.S0.cold.32.msq}} ms</span></div>
+    <div class="drow"><span class="lab">S2 · vLLM, no prefix caching</span><span class="bar b-batch"><i style="width:{{pct:srv.S2.cold.32.msq/srv.S0.cold.32.msq}}"></i></span><span class="val">{{vj:srv.S2.cold.32.msq}} ms</span></div>
+    <div class="drow"><span class="lab">S3 · vLLM, prefix caching</span><span class="bar b-teal"><i style="width:{{pct:srv.S3.cold.32.msq/srv.S0.cold.32.msq}}"></i></span><span class="val">{{vj:srv.S3.cold.32.msq}} ms</span></div>
+    <div class="drow"><span class="lab">S1 · HF shared prefix (Visual Jev)</span><span class="bar b-share"><i style="width:{{pct:srv.S1.cold.32.msq/srv.S0.cold.32.msq}}"></i></span><span class="val">{{vj:srv.S1.cold.32.msq}} ms</span></div>
+    <div class="drow"><span class="lab" style="color:var(--muted)">Per question, N = 32</span><span class="lab mono" style="flex:3 1 240px">same merged 4B weights, same images, one RTX 5090, bfloat16</span></div>
   </div>
-  <div class="callout"><strong>Interpretation:</strong> 5.7 ms is the 32-question batch time divided by 32;
-  it is not the response latency of a single request. At <span class="mono">N=1</span>, sharing takes
-  <span class="mono">__MS_N1_SHARED__ ms</span> versus <span class="mono">__MS_N1_IND__ ms</span> independently.
-  The 4B backbone is also faster in absolute time than the matched 8B backbone; that model-size effect
-  is separate from the sharing gain.</div>
+  <figure class="paper-figure"><img src="serving.png" width="1400" height="510" loading="lazy"
+    alt="Four panels: time per question by questions per image, KV memory at 32 questions, and p95 latency under sustained load at 8 and 32 questions per image for the four execution paths">
+    <figcaption><strong>Serving comparison.</strong> (a) time per question, one group at a time; (b) logical KV memory at
+    N=32; (c, d) p95 latency when one Poisson arrival schedule is replayed against each path.
+    <a class="figure-link" href="serving.png">View full size ↗</a></figcaption></figure>
+  <div class="callout"><strong>Which path wins depends on the workload.</strong> Engine caching stores the shared
+  blocks once, so a group of 32 needs <span class="mono">{{vj:srv.kvpercent}}</span> of S1's KV memory and about
+  <span class="mono">{{vj:srv.capratio}}×</span> as many groups fit in a fixed budget. Under load with 8 questions per
+  image, S3 still keeps up at <span class="mono">{{vj:load.S3.8.max}}</span> groups/s while S1 saturates at
+  <span class="mono">{{vj:load.S1.8.max}}</span>; with 32 questions S1 saturates later
+  (<span class="mono">{{vj:load.S1.32.max}}</span> against <span class="mono">{{vj:load.S3.32.max}}</span> groups/s).
+  The shared figure is the batch time divided by N, a throughput measure; at <span class="mono">N=1</span>, sharing
+  costs <span class="mono">{{vj:srv.S1.cold.1.msq}} ms</span> against <span class="mono">{{vj:srv.S0.cold.1.msq}} ms</span>.</div>
 </section>
 
 <section id="try">
@@ -2167,158 +2176,210 @@ footer{
 </section>
 
 <section id="research">
-  <div class="research-intro"><div class="shead"><span class="eyebrow">06 / A closer look</span><h2>Research, in full view.</h2></div><p>Explore the controls, timing measurements, and limitations behind the headline results.</p></div>
+  <div class="research-intro"><div class="shead"><span class="eyebrow">06 / A closer look</span><h2>Research, in full view.</h2></div><p>The controls, reliability checks, timing measurements and negative results behind the headline numbers, from the <a href="https://arxiv.org/abs/2609.25845">current paper version</a>.</p></div>
 <details class="research-detail"><summary><span class="detail-number">01</span><span class="detail-title">What fine-tuning changes<small>Matched controls, three seeds, four benchmarks.</small></span><span class="detail-plus" aria-hidden="true">+</span></summary>
 <section id="quality">
   <div class="shead"><span class="eyebrow">A / Adaptation</span><h2>Fine-tuning helps. A new head does not.</h2></div>
   <div class="prose">
-    <p>Post-training for this interface lifts the equal-weight macro average over four benchmarks from
-    <span class="mono">__M_B1__</span> to <span class="mono">__M_B2K__</span>. The gain is concentrated on
-    the two families in the training mix; on the two held-out tasks it is small.</p>
-    <p>What does <em>not</em> show up is any contribution from the decision head. Answer SFT — same items,
-    same steps, same prompts, same readout position, ordinary next-token cross entropy through the LM head
-    — reaches <span class="mono">__M_B2K__</span>. Three seeds each, ranges overlapping completely.</p>
+    <p>Answer supervision raises the 4B model's equal-weight macro accuracy from
+    <span class="mono">{{vj:M0.ts_local.macro.accuracy}}</span> to <span class="mono">{{vj:M1.ts_local.macro.accuracy}}</span>
+    and error-discrimination AUROC from <span class="mono">{{vj:rk.M0.macro.auroc}}</span> to
+    <span class="mono">{{vj:rk.M1.macro.auroc}}</span>. The gain is concentrated on the trained families, GQA
+    (<span class="mono">{{vj:M0.ts_local.gqa_val.accuracy}} → {{vj:M1.ts_local.gqa_val.accuracy}}</span>) and SNLI-VE
+    (<span class="mono">{{vj:M0.ts_local.snli_ve.accuracy}} → {{vj:M1.ts_local.snli_ve.accuracy}}</span>). TextVQA is near
+    ceiling for both, and on held-out counting the post-trained 4B model is slightly worse.</p>
+    <p>A typed Choice/Claim head at the same readout position adds parameters but not accuracy: trained on the same
+    corpus and budget, the LM-head readout reaches <span class="mono">{{vj:A2k.ts_local.macro.accuracy}}</span>
+    (NLL <span class="mono">{{vj:A2k.ts_local.macro.nll}}</span>) against <span class="mono">{{vj:H2k.ts_local.macro.accuracy}}</span>
+    (NLL <span class="mono">{{vj:H2k.ts_local.macro.nll}}</span>) for the head.</p>
   </div>
-  <div class="callout"><strong>Recommended system:</strong> answer-supervised 4B LoRA with the backbone's
-  existing LM head. The matched decision-head control reaches the same <span class="mono">__M_B2K__</span>
-  macro average.</div>
+  <div class="callout"><strong>Recommended system:</strong> answer-supervised 4B LoRA read through the backbone's
+  existing LM head, with a temperature fitted per task.</div>
   <div class="tscroll">
     <table>
-      <thead><tr><th>System</th><th>Readout</th><th>Seeds</th><th>GQA</th><th>SNLI-VE</th>
-        <th>TextVQA<span class="dag">&dagger;</span></th><th>TallyQA<span class="dag">&dagger;</span></th><th>Macro</th></tr></thead>
-      <tbody id="qtable"></tbody>
+      <thead><tr><th>System</th><th>GQA</th><th>SNLI-VE</th><th>TextVQA<span class="dag">&dagger;</span></th>
+        <th>TallyQA<span class="dag">&dagger;</span></th><th>Macro</th><th>AUROC</th><th>NLL</th><th>ECE</th></tr></thead>
+      <tbody>
+        <tr><td>4B original (M0)</td><td class="num">{{vj:M0.ts_local.gqa_val.accuracy}}</td><td class="num">{{vj:M0.ts_local.snli_ve.accuracy}}</td><td class="num">{{vj:M0.ts_local.textvqa_k8.accuracy}}</td><td class="num">{{vj:M0.ts_local.tallyqa_l.accuracy}}</td><td class="num">{{vj:M0.ts_local.macro.accuracy}}</td><td class="num">{{vj:rk.M0.macro.auroc}}</td><td class="num">{{vj:M0.ts_local.macro.nll}}</td><td class="num">{{vj:M0.ts_local.macro.ece15}}</td></tr>
+        <tr><td>4B answer SFT (M1, released)</td><td class="num">{{vj:M1.ts_local.gqa_val.accuracy}}</td><td class="num">{{vj:M1.ts_local.snli_ve.accuracy}}</td><td class="num">{{vj:M1.ts_local.textvqa_k8.accuracy}}</td><td class="num">{{vj:M1.ts_local.tallyqa_l.accuracy}}</td><td class="num"><span class="best">{{vj:M1.ts_local.macro.accuracy}}</span></td><td class="num">{{vj:rk.M1.macro.auroc}}</td><td class="num">{{vj:M1.ts_local.macro.nll}}</td><td class="num">{{vj:M1.ts_local.macro.ece15}}</td></tr>
+        <tr><td>8B original</td><td class="num">{{vj:M0_8b.ts_local.gqa_val.accuracy}}</td><td class="num">{{vj:M0_8b.ts_local.snli_ve.accuracy}}</td><td class="num">{{vj:M0_8b.ts_local.textvqa_k8.accuracy}}</td><td class="num">{{vj:M0_8b.ts_local.tallyqa_l.accuracy}}</td><td class="num">{{vj:M0_8b.ts_local.macro.accuracy}}</td><td class="num">{{vj:rk.M0_8b.macro.auroc}}</td><td class="num">{{vj:M0_8b.ts_local.macro.nll}}</td><td class="num">{{vj:M0_8b.ts_local.macro.ece15}}</td></tr>
+        <tr><td>8B answer SFT (released)</td><td class="num">{{vj:M1_8b.ts_local.gqa_val.accuracy}}</td><td class="num">{{vj:M1_8b.ts_local.snli_ve.accuracy}}</td><td class="num">{{vj:M1_8b.ts_local.textvqa_k8.accuracy}}</td><td class="num">{{vj:M1_8b.ts_local.tallyqa_l.accuracy}}</td><td class="num">{{vj:M1_8b.ts_local.macro.accuracy}}</td><td class="num">{{vj:rk.M1_8b.macro.auroc}}</td><td class="num">{{vj:M1_8b.ts_local.macro.nll}}</td><td class="num">{{vj:M1_8b.ts_local.macro.ece15}}</td></tr>
+        <tr class="dim"><td>4B LM head, varied K (A2k)</td><td class="num">{{vj:A2k.ts_local.gqa_val.accuracy}}</td><td class="num">{{vj:A2k.ts_local.snli_ve.accuracy}}</td><td class="num">{{vj:A2k.ts_local.textvqa_k8.accuracy}}</td><td class="num">{{vj:A2k.ts_local.tallyqa_l.accuracy}}</td><td class="num">{{vj:A2k.ts_local.macro.accuracy}}</td><td class="num">&ndash;</td><td class="num">{{vj:A2k.ts_local.macro.nll}}</td><td class="num">{{vj:A2k.ts_local.macro.ece15}}</td></tr>
+        <tr class="dim"><td>4B typed head, varied K (H2k)</td><td class="num">{{vj:H2k.ts_local.gqa_val.accuracy}}</td><td class="num">{{vj:H2k.ts_local.snli_ve.accuracy}}</td><td class="num">{{vj:H2k.ts_local.textvqa_k8.accuracy}}</td><td class="num">{{vj:H2k.ts_local.tallyqa_l.accuracy}}</td><td class="num">{{vj:H2k.ts_local.macro.accuracy}}</td><td class="num">&ndash;</td><td class="num">{{vj:H2k.ts_local.macro.nll}}</td><td class="num">{{vj:H2k.ts_local.macro.ece15}}</td></tr>
+      </tbody>
     </table>
   </div>
-  <p class="note" style="padding-inline:0">&dagger; never seen in post-training. Macro weights the four
-  benchmarks equally so the largest cannot carry it.</p>
+  <p class="note" style="padding-inline:0">Held-out test images; accuracy is the mean of three seeds where a system has
+  them. NLL and ECE after task-local temperature scaling. &dagger; never seen in post-training. TallyQA is the full test
+  release with GQA-training duplicates removed. Macro weights the four benchmarks equally.</p>
 </section>
 </details>
-<details class="research-detail"><summary><span class="detail-number">02</span><span class="detail-title">Explore the latency measurements<small>Vary the model size and questions per image.</small></span><span class="detail-plus" aria-hidden="true">+</span></summary>
+<details class="research-detail"><summary><span class="detail-number">02</span><span class="detail-title">Calibration and thresholds<small>Temperature scaling helps; frozen cutoffs still miss.</small></span><span class="detail-plus" aria-hidden="true">+</span></summary>
+<section id="calibration">
+  <div class="shead"><span class="eyebrow">B / Reliable acceptance</span><h2>Calibrated is not the same as safe to threshold</h2></div>
+  <div class="prose">
+    <p>Both models are overconfident as they come. A temperature fitted per task on calibration images lowers the
+    4B answer-SFT model's macro NLL from <span class="mono">{{vj:M1.raw.macro.nll}}</span> to
+    <span class="mono">{{vj:M1.ts_local.macro.nll}}</span> and ECE from <span class="mono">{{vj:M1.raw.macro.ece15}}</span>
+    to <span class="mono">{{vj:M1.ts_local.macro.ece15}}</span>. A single temperature carried over from other tasks
+    calibrates worse.</p>
+    <p>To accept answers automatically, a cutoff is fitted on the calibration images for a target error rate and then
+    frozen. On held-out images those cutoffs do not reliably hold their targets.</p>
+  </div>
+  <div class="tscroll">
+    <table>
+      <thead><tr><th>5% target</th><th colspan="2">GQA</th><th colspan="2">SNLI-VE</th><th colspan="2">TextVQA<span class="dag">&dagger;</span></th><th colspan="2">TallyQA<span class="dag">&dagger;</span></th></tr>
+        <tr><th></th><th>risk</th><th>cov.</th><th>risk</th><th>cov.</th><th>risk</th><th>cov.</th><th>risk</th><th>cov.</th></tr></thead>
+      <tbody>
+        <tr><td>4B original (M0)</td><td class="num">{{vj:M0.ts_local.gqa_val.risk@0.05.pct}}</td><td class="num">{{vj:M0.ts_local.gqa_val.cov@0.05.pct}}</td><td class="num"><span class="best">{{vj:M0.ts_local.snli_ve.risk@0.05.pct}}</span></td><td class="num">{{vj:M0.ts_local.snli_ve.cov@0.05.pct}}</td><td class="num">{{vj:M0.ts_local.textvqa_k8.risk@0.05.pct}}</td><td class="num">{{vj:M0.ts_local.textvqa_k8.cov@0.05.pct}}</td><td class="num">{{vj:M0.ts_local.tallyqa_l.risk@0.05.pct}}</td><td class="num">{{vj:M0.ts_local.tallyqa_l.cov@0.05.pct}}</td></tr>
+        <tr><td>4B answer SFT (M1)</td><td class="num">{{vj:M1.ts_local.gqa_val.risk@0.05.pct}}</td><td class="num">{{vj:M1.ts_local.gqa_val.cov@0.05.pct}}</td><td class="num">{{vj:M1.ts_local.snli_ve.risk@0.05.pct}}</td><td class="num">{{vj:M1.ts_local.snli_ve.cov@0.05.pct}}</td><td class="num">{{vj:M1.ts_local.textvqa_k8.risk@0.05.pct}}</td><td class="num">{{vj:M1.ts_local.textvqa_k8.cov@0.05.pct}}</td><td class="num"><span class="best">{{vj:M1.ts_local.tallyqa_l.risk@0.05.pct}}</span></td><td class="num">{{vj:M1.ts_local.tallyqa_l.cov@0.05.pct}}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note" style="padding-inline:0">Realized test risk (error among accepted answers) and coverage (share accepted)
+  for a cutoff fitted on calibration images at a 5% target, after temperature scaling. Highlighted cells exceed the
+  target. On the short 498-question TallyQA subset, with only 160 calibration questions, the same procedure realizes a
+  risk of <span class="mono">{{vj:short.M1.ts_local.tallyqa.risk@0.05}}</span> against the 0.05 target.</p>
+  <div>
+    <figure class="paper-figure"><img src="v3_fig1_reliability.png" width="1400" height="720" loading="lazy"
+      alt="Reliability diagrams for the original and answer-SFT 4B models on four benchmarks, before and after temperature scaling">
+      <figcaption><strong>Reliability.</strong> Raw probabilities are overconfident; temperature scaling brings both
+      models close to the diagonal. <a class="figure-link" href="v3_fig1_reliability.png">View full size ↗</a></figcaption></figure>
+    <figure class="paper-figure"><img src="v3_fig2_risk_coverage.png" width="1400" height="420" loading="lazy"
+      alt="Risk-coverage curves for the original and answer-SFT models with frozen 5% and 10% operating points">
+      <figcaption><strong>Risk and coverage.</strong> Answer SFT accepts more at lower risk; the frozen operating points
+      can land above their dashed targets. <a class="figure-link" href="v3_fig2_risk_coverage.png">View full size ↗</a></figcaption></figure>
+  </div>
+</section>
+</details>
+<details class="research-detail"><summary><span class="detail-number">03</span><span class="detail-title">Decision stability<small>Option order, repeated API calls and execution backends.</small></span><span class="detail-plus" aria-hidden="true">+</span></summary>
+<section id="stability">
+  <div class="shead"><span class="eyebrow">C / Stability</span><h2>Mean accuracy hides unstable decisions</h2></div>
+  <div class="prose">
+    <p>Each question is asked again with its options in three other orders. Mean accuracy stays within about a
+    point, but individual answers and accept-or-review decisions move. After fine-tuning and calibration, reordering
+    changes <strong>{{vj:perm.M1.snli_ve.flip@0.05.pct}}</strong> of SNLI-VE accept-or-review decisions at the 5% cutoff.
+    The original model agrees with itself across all four orders on only
+    {{vj:perm.M0.tallyqa.consistent.pct}} of short-subset TallyQA questions.</p>
+  </div>
+  <div class="tscroll">
+    <table>
+      <thead><tr><th>Same answer in all orders / accept decision changes</th><th>GQA</th><th>SNLI-VE</th><th>TextVQA<span class="dag">&dagger;</span></th><th>TallyQA<span class="dag">&dagger;</span> (short)</th></tr></thead>
+      <tbody>
+        <tr><td>4B original (M0)</td><td class="num">{{vj:perm.M0.gqa_val.consistent.pct}} / {{vj:perm.M0.gqa_val.flip@0.05.pct}}</td><td class="num">{{vj:perm.M0.snli_ve.consistent.pct}} / {{vj:perm.M0.snli_ve.flip@0.05.pct}}</td><td class="num">{{vj:perm.M0.textvqa_k8.consistent.pct}} / {{vj:perm.M0.textvqa_k8.flip@0.05.pct}}</td><td class="num">{{vj:perm.M0.tallyqa.consistent.pct}} / {{vj:perm.M0.tallyqa.flip@0.05.pct}}</td></tr>
+        <tr><td>4B answer SFT (M1)</td><td class="num">{{vj:perm.M1.gqa_val.consistent.pct}} / {{vj:perm.M1.gqa_val.flip@0.05.pct}}</td><td class="num">{{vj:perm.M1.snli_ve.consistent.pct}} / <span class="best">{{vj:perm.M1.snli_ve.flip@0.05.pct}}</span></td><td class="num">{{vj:perm.M1.textvqa_k8.consistent.pct}} / {{vj:perm.M1.textvqa_k8.flip@0.05.pct}}</td><td class="num">{{vj:perm.M1.tallyqa.consistent.pct}} / {{vj:perm.M1.tallyqa.flip@0.05.pct}}</td></tr>
+        <tr><td>OpenAI Decisions</td><td class="num">{{vj:api.API_luna.perm.gqa_val.consistent}} / {{vj:api.API_luna.perm.gqa_val.flip@0.05}}</td><td class="num">{{vj:api.API_luna.perm.snli_ve.consistent}} / {{vj:api.API_luna.perm.snli_ve.flip@0.05}}</td><td class="num">{{vj:api.API_luna.perm.textvqa_k8.consistent}} / {{vj:api.API_luna.perm.textvqa_k8.flip@0.05}}</td><td class="num">{{vj:api.API_luna.perm.tallyqa.consistent}} / {{vj:api.API_luna.perm.tallyqa.flip@0.05}}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note" style="padding-inline:0">Test images; three fixed reorderings per question. The second number is the
+  share of questions whose accept-or-review decision at the frozen 5% cutoff differs between orders.</p>
+  <div class="callout"><strong>Two more sources of instability.</strong> Sending identical requests twice, the
+  TypeSafe Jev API changes its top answer on <span class="mono">{{vj:api.API_jev.repeat.snli_ve.changed}}</span> of
+  SNLI-VE and <span class="mono">{{vj:api.API_jev.repeat.tallyqa.changed}}</span> of short-subset TallyQA questions;
+  OpenAI Decisions returned identical probabilities. Moving the same weights between execution backends also
+  perturbs frozen decisions, though less than reordering: across <span class="mono">{{vj:drift.matrix.n}}</span>
+  questions, a path changes between <span class="mono">{{vj:drift.matrix.flip5.min}}</span> and
+  <span class="mono">{{vj:drift.matrix.flip5.max}}</span> accept decisions at the 5% cutoff and at most
+  <span class="mono">{{vj:drift.matrix.argmax.max}}</span> answers.</div>
+</section>
+</details>
+<details class="research-detail"><summary><span class="detail-number">04</span><span class="detail-title">Explore the execution paths<small>Questions per image, time, memory and latency.</small></span><span class="detail-plus" aria-hidden="true">+</span></summary>
 <section id="explorer">
-  <div class="shead"><span class="eyebrow">Measured</span><h2>Latency explorer</h2></div>
-  <div class="prose"><p>Warm per-question time from the sweep in the paper. Synchronized wall-clock
-  timing from an in-memory decoded image and extracted records through path return; image decode,
-  record construction and queueing are excluded. Two warm-ups are discarded on one RTX&nbsp;5090,
-  <span class="mono">bfloat16</span>, at native image resolution (256 visual tokens for a 500&times;500 GQA image).</p></div>
+  <div class="shead"><span class="eyebrow">Measured</span><h2>Execution-path explorer</h2></div>
+  <div class="prose"><p>One group at a time on the paper's serving set: 60 GQA validation images, each with at least
+  36 natural questions, so no question is duplicated to fill a group. Same merged 4B weights on one RTX&nbsp;5090,
+  <span class="mono">bfloat16</span>; timing includes image processing and prefill.</p></div>
   <div class="tool">
     <div class="tbar">
       <div><label for="nseg">Questions per image</label>
         <div class="seg" id="nseg" role="group" aria-label="Questions per image"></div></div>
-      <div><label for="mseg">Backbone</label>
-        <div class="seg" id="mseg" role="group" aria-label="Backbone"></div></div>
+      <div><label for="mseg">Measure</label>
+        <div class="seg" id="mseg" role="group" aria-label="Measure"></div></div>
     </div>
-    <div class="chart"><svg id="chart" viewBox="0 0 720 300" role="img"
-      aria-label="Per-question latency by execution path"></svg></div>
+    <div class="chart"><svg id="chart" viewBox="0 0 720 220" role="img"
+      aria-label="Execution paths compared on the selected measure"></svg></div>
     <p class="note" id="cnote"></p>
   </div>
 </section>
 </details>
-<details class="research-detail"><summary><span class="detail-number">03</span><span class="detail-title">Compared with ordinary generation<small>Same model, GPU, images, and questions.</small></span><span class="detail-plus" aria-hidden="true">+</span></summary>
-<section id="ordinary">
-  <div class="shead"><span class="eyebrow">Against the ordinary way</span>
-    <h2>What this replaces</h2></div>
-  <div class="prose">
-    <p>Today you would ask a vision–language model these questions by prompting it and
-    reading what it writes — either one request per question, or all of them in one
-    prompt and let it answer in a list. We measured both, on the same GPU, same model,
-    same images and same questions.</p>
-  </div>
-  <div class="vs" id="vs"></div>
-  <div class="prose" style="margin-top:20px">
-    <p>Two honest caveats. The gap is a property of <em>this workload</em> — at
-    <span class="mono">N=1</span> there is no shared context to amortise and the ordinary
-    way wins. And putting every question in one prompt lets them see each other, which
-    is a different task: the answers can condition on one another, for better or worse.</p>
-    <p>On quality the comparable baseline is an off-the-shelf backbone asked to pick
-    among the same candidates: <span class="mono">__M_B1__</span> macro against
-    <span class="mono">__M_B2K__</span> after post-training. We did not score the
-    generative paths for accuracy — parsing free text into a choice is a different
-    measurement, and reporting it beside ours would flatter us for their formatting
-    errors.</p>
-  </div>
-</section>
-</details>
-<details class="research-detail"><summary><span class="detail-number">04</span><span class="detail-title">Confidence is not evidence<small>Visual interventions and evidence sufficiency.</small></span><span class="detail-plus" aria-hidden="true">+</span></summary>
-<section id="evidence">
-  <div class="shead"><span class="eyebrow">The appendix, visibly</span>
-    <h2>Confident without the evidence</h2></div>
-  <div class="prose">
-    <p>Each row is one judgement under three conditions: the original image, the same
-    image with the region the question depends on destroyed, and a control with an
-    equal-area region elsewhere destroyed. All three were chosen because the model
-    answers correctly with the evidence and incorrectly without it.</p>
-    <p>Watch the two signals diverge. <strong>Confidence barely moves</strong> even where
-    the answer becomes wrong — it is still above 0.6 on every one of these. The
-    <strong>sufficiency</strong> output, trained on these pairs, collapses instead.</p>
-    <p>It is not a clean instrument, and the rows show that rather than hide it: on the
-    first, sufficiency also drops on the control, where the question's evidence is
-    untouched. The paper measures how often that happens — the drop on the relevant arm
-    is about five times the drop on the control, not infinitely more.</p>
-    <p>The <span class="mono">incorrect_question</span> choice in the demo can catch a false
-    premise. This intervention asks a different question: does the image still contain
-    the evidence needed for an otherwise valid answer?</p>
-  </div>
-  <figure class="paper-figure"><img src="paper_sufficiency.png" width="922" height="388" loading="lazy"
-    alt="Paper figure showing that confidence remains high after relevant evidence is removed, while a separately trained sufficiency output decreases">
-    <figcaption>Aggregate intervention result from the paper: confidence stays high when evidence is removed;
-    the separately trained sufficiency signal changes much more.
-    <a class="figure-link" href="paper_sufficiency.png">View full size ↗</a></figcaption></figure>
-  <div class="demo" id="triples"></div>
-</section>
-</details>
 <details class="research-detail"><summary><span class="detail-number">05</span><span class="detail-title">What the experiments did not support<small>Negative results and practical limitations.</small></span><span class="detail-plus" aria-hidden="true">+</span></summary>
 <section id="nulls">
-  <div class="shead"><span class="eyebrow">Reported anyway</span><h2>What didn't work</h2></div>
+  <div class="shead"><span class="eyebrow">Reported anyway</span><h2>What didn't help</h2></div>
   <div class="prose">
-    <p>Four things we built or expected that the measurements did not support. They are here because each
-    one changes what a reader should do next.</p>
+    <p>Four things we built or expected that the measurements did not support. They are here because each one
+    changes what a reader should do next.</p>
   </div>
   <div class="nulls">
     <div class="null-card">
-      <div class="n">__HEAD__</div>
-      <h3>The decision head</h3>
-      <p>Against answer SFT at matched data and budget, on four benchmarks and three seeds. The interface
-      is worth building; the head on top of it is not what makes it work.</p>
+      <div class="n">{{vj:H2k.ts_local.macro.accuracy}}</div>
+      <h3>A typed decision head</h3>
+      <p>Against <span class="mono">{{vj:A2k.ts_local.macro.accuracy}}</span> for the LM-head readout at matched data,
+      budget and seeds, with higher NLL. The interface is worth building; a new head on top of it is not what makes it
+      work.</p>
     </div>
     <div class="null-card">
-      <div class="n">__SUFF__</div>
-      <h3>Evidence-sufficiency objectives</h3>
-      <p>The output detects removed evidence far better than confidence does — and still costs macro
-      accuracy. Knowing evidence is missing is not knowing an answer is wrong.</p>
+      <div class="n">{{vj:D_full.raw.macro.nll}}</div>
+      <h3>Probability-targeted training</h3>
+      <p>Raw NLL after 1,000 more updates of the original objective, against <span class="mono">{{vj:M1.raw.macro.nll}}</span>
+      before. Candidate cross-entropy and Brier continuations do no better: at this untuned budget none improves on
+      answer SFT plus temperature scaling.</p>
     </div>
     <div class="null-card">
-      <div class="n">__SCALE__</div>
+      <div class="n">{{vj:perm.D_ce_perm.snli_ve.flip@0.05.pct}}</div>
+      <h3>Training on shuffled options</h3>
+      <p>SNLI-VE accept decisions still changed by reordering after training with a fresh option order per example.
+      Shuffling raises answer agreement across orders but does not stabilize acceptance.</p>
+    </div>
+    <div class="null-card">
+      <div class="n">{{vj:M1_8b.ts_local.macro.accuracy}}</div>
       <h3>Twice the parameters</h3>
-      <p>8B against 4B, same recipe and GPU, for <span class="mono">+__SCALE_LAT__%</span> latency and
-      <span class="mono">+__SCALE_MEM__%</span> memory. Barely outside seed noise, and an order of
-      magnitude less than the serving path.</p>
-    </div>
-    <div class="null-card">
-      <div class="n">__SLOT__</div>
-      <h3>A trap, not a result</h3>
-      <p>Train a slot-indexed head only on <span class="mono">K&le;4</span> and slots 4+ never get a
-      gradient. The held-out benchmark then reads as a collapse in generalisation. It isn't one — it is
-      the data. Widening the option count to <span class="mono">2&ndash;8</span> is worth
-      <span class="mono">__KCOVER_HEAD__</span> macro accuracy to that head and
-      <span class="mono">__KCOVER_LM__</span> to the LM-head readout, which has no slot to leave
-      untrained — the same intervention, a factor of <span class="mono">__KCOVER_RATIO__&times;</span>
-      apart.</p>
+      <p>Macro accuracy of the 8B adapter against <span class="mono">{{vj:M1.ts_local.macro.accuracy}}</span> for 4B,
+      with the same recipe, a gain of under one point. Its probabilities follow the same pattern,
+      overconfident raw and better after temperature scaling.</p>
     </div>
   </div>
 </section>
 </details>
-<details class="research-detail"><summary><span class="detail-number">06</span><span class="detail-title">Every execution path, side by side<small>Timing, throughput, and peak memory at N = 32.</small></span><span class="detail-plus" aria-hidden="true">+</span></summary>
+<details class="research-detail"><summary><span class="detail-number">06</span><span class="detail-title">Every execution path, side by side<small>Time, memory, capacity and agreement at N = 32.</small></span><span class="detail-plus" aria-hidden="true">+</span></summary>
 <section id="numbers">
   <div class="shead"><span class="eyebrow">Reference</span><h2>Execution paths at <span class="mono">N=32</span></h2></div>
   <div class="tscroll">
     <table>
-      <thead><tr><th>Path</th><th>Reuses</th><th>Batches</th><th>ms / question</th>
-        <th>Questions / s</th><th>Peak GiB</th></tr></thead>
-      <tbody id="ptable"></tbody>
+      <thead><tr><th>Path</th><th>ms / question</th><th>p95 ms / group</th><th>KV MiB / group</th>
+        <th>Groups in budget</th><th>Max groups/s, N=8</th><th>Max groups/s, N=32</th><th>Answers changed vs S0</th></tr></thead>
+      <tbody>
+        <tr><td>S0 · HF full sequences</td><td class="num">{{vj:srv.S0.cold.32.msq}}</td><td class="num">{{vj:srv.S0.cold.32.p95}}</td><td class="num">{{vj:srv.S0.cold.32.kv}}</td><td class="num">{{vj:srv.S0.cold.32.cap}}</td><td class="num">&ndash;</td><td class="num">&ndash;</td><td class="num">&ndash;</td></tr>
+        <tr><td>S1 · HF shared prefix</td><td class="num"><span class="best">{{vj:srv.S1.cold.32.msq}}</span></td><td class="num">{{vj:srv.S1.cold.32.p95}}</td><td class="num">{{vj:srv.S1.cold.32.kv}}</td><td class="num">{{vj:srv.S1.cold.32.cap}}</td><td class="num">{{vj:load.S1.8.max}}</td><td class="num"><span class="best">{{vj:load.S1.32.max}}</span></td><td class="num">{{vj:srv.agree.S1.flips}}</td></tr>
+        <tr><td>S2 · vLLM, no prefix caching</td><td class="num">{{vj:srv.S2.cold.32.msq}}</td><td class="num">{{vj:srv.S2.cold.32.p95}}</td><td class="num">{{vj:srv.S2.cold.32.kv}}</td><td class="num">{{vj:srv.S2.cold.32.cap}}</td><td class="num">{{vj:load.S2.8.max}}</td><td class="num">{{vj:load.S2.32.max}}</td><td class="num">{{vj:srv.agree.S2.flips}}</td></tr>
+        <tr><td>S3 · vLLM, prefix caching</td><td class="num">{{vj:srv.S3.cold.32.msq}}</td><td class="num">{{vj:srv.S3.cold.32.p95}}</td><td class="num"><span class="best">{{vj:srv.S3.cold.32.kv}}</span></td><td class="num"><span class="best">{{vj:srv.S3.cold.32.cap}}</span></td><td class="num"><span class="best">{{vj:load.S3.8.max}}</span></td><td class="num">{{vj:load.S3.32.max}}</td><td class="num">{{vj:srv.agree.S3.flips}}</td></tr>
+      </tbody>
     </table>
   </div>
-  <p class="note" style="padding-inline:0">Accuracy is identical across every readout path; the residual
-  numerical difference is <span class="mono">bfloat16</span> arithmetic, and vanishes in float32.</p>
+  <p class="note" style="padding-inline:0">One group at a time except the two load columns, which give the highest
+  sustained rate under a replayed Poisson arrival schedule. Answers changed are argmax changes over
+  <span class="mono">{{vj:srv.agree.n}}</span> questions. vLLM's native <span class="mono">/v1/systemone</span> decision
+  endpoint, run on a development build, reaches <span class="mono">{{vj:s4.S4_a2_s0.acc}}</span> macro accuracy with the
+  released 4B weights (seed 0), against <span class="mono">{{vj:s4.a2_s0.acc}}</span> for our readout; this check uses
+  the short TallyQA subset.</p>
+</section>
+</details>
+<details class="research-detail"><summary><span class="detail-number">07</span><span class="detail-title">What changed since the first version<small>Corrections and a rebuilt counting benchmark.</small></span><span class="detail-plus" aria-hidden="true">+</span></summary>
+<section id="changes">
+  <div class="shead"><span class="eyebrow">Corrections</span><h2>From v1 to v2</h2></div>
+  <div class="prose">
+    <p><strong>Image resolution.</strong> v1 stated a budget of 196 visual tokens. The setting used an image-processor
+    attribute the Transformers release ignores, so every run used native resolution: a 500×500 GQA image becomes 256
+    visual tokens. All execution paths agree with each other, and v2 states the actual resolution.</p>
+    <p><strong>Counting benchmark.</strong> In v1's 498-question TallyQA subset, {{vj:tallyqa_short.overlap}} images
+    ({{vj:tallyqa_short.overlap_pct}}) are copies of GQA training images, with no accuracy gain on them
+    ({{vj:tallyqa_short.M1.acc_overlap}} against {{vj:tallyqa_short.M1.acc_clean}}). v2 rebuilds the main counting task
+    from the full TallyQA test release and removes every match: {{vj:n.tallyqa_l.all}} questions on
+    {{vj:n.tallyqa_l.images}} images.</p>
+    <p><strong>Risk thresholds.</strong> A bug let a cutoff fall inside a group of tied confidences; cutoffs now fall
+    only between distinct values. In v2 the study also adds calibration, option-order and API-repeat checks, vLLM
+    serving paths and probability-targeted training controls.</p>
+  </div>
 </section>
 </details>
 </section>
@@ -2334,102 +2395,27 @@ footer{
 }</code></pre></div></div></section>
 </main>
 <footer class="wrap">
-  <div class="footer-top"><a class="mark" href="#top"><img class="brand-mark" src="brand/visual-jev.svg" width="31" height="31" alt=""><span class="mark-word">Visual <em>Jev</em></span></a><div class="flinks"><a href="https://arxiv.org/abs/2609.25845">Paper ↗</a><a href="https://github.com/guanxuyu-sv/Visual-Jev">GitHub ↗</a><a href="https://huggingface.co/guanxuyu/visual-jev-4b-answer-sft">Models ↗</a><a href="https://github.com/guanxuyu-sv/Visual-Jev/tree/main/data">Research data ↗</a></div></div>
+  <div class="footer-top"><a class="mark" href="#top"><img class="brand-mark" src="brand/visual-jev.svg" width="31" height="31" alt=""><span class="mark-word">Visual <em>Jev</em></span></a><div class="flinks"><a href="https://arxiv.org/abs/2609.25845">Paper ↗</a><a href="https://github.com/guanxuyu-sv/Visual-Jev">GitHub ↗</a><a href="https://huggingface.co/guanxuyu/visual-jev-4b-answer-sft">Models ↗</a><a href="https://github.com/guanxuyu-sv/Visual-Jev/tree/main/data/v3">Research data ↗</a></div></div>
   <div class="footer-bottom"><p>Guanxu Yu &amp; Yuhang Yao · 2026<br>Results and examples are generated from the checked-in experimental outputs.</p><a href="#top">Back to top ↑</a></div>
 </footer>
 
 <script>
-const D = __DATA__;
+const SRV = __SRV__;
 const DEMOS = __DEMOS__;
 const PATHS = [
-  ["independent","independent","—","—","null"],
-  ["independent_batch","independent","—","yes","batch"],
-  ["vision_cache","vision cache","vision","—","null"],
-  ["vision_cache_batch","vision cache","vision","yes","batch"],
-  ["prefix_share","prefix share","prefix","—","null"],
-  ["prefix_share_batch","prefix share","prefix","yes","share"],
-  ["gen_one_token_each","generate, 1 token/q","—","—","null"],
-  ["gen_compact_joint","generate, joint","—","—","null"]
+  ["S0","S0 · HF full sequences","null"],
+  ["S1","S1 · HF shared prefix","share"],
+  ["S2","S2 · vLLM, no caching","batch"],
+  ["S3","S3 · vLLM, prefix caching","teal"]
 ];
-const pct = v => (v*100).toFixed(1) + "%";
-const f3  = v => v.toFixed(3);
+const MEASURES = {
+  msq: ["ms per question", "time per question (ms)"],
+  kv:  ["KV MiB per group", "logical KV memory per group (MiB)"],
+  p95: ["p95 ms per group", "p95 latency of one group (ms)"]
+};
 
-/* ---- quality table ---- */
-(function(){
-  const rows = [
-    ["B1","4B original backbone","LM"],["a2","4B answer SFT","LM"],
-    ["a2k","4B answer SFT, varied K","LM"],
-    ["b2k","4B decision CE","head"],["mk","+ sufficiency","head"],
-    ["B1_8b","8B original backbone","LM"],["a2_8b","8B answer SFT","LM"],
-    ["b2","4B decision CE, K≤4","head"]
-  ];
-  const cols = ["GQA-Choice","SNLI-VE","TextVQA-Choice","TallyQA-Choice"];
-  const best = Math.max(...rows.map(r => D.bench[r[0]] ? D.bench[r[0]].macro : 0));
-  document.getElementById("qtable").innerHTML = rows.map(([k,lab,ro]) => {
-    const b = D.bench[k]; if (!b) return "";
-    const dim = (k === "b2" || k === "mk") ? ' class="dim"' : "";
-    const cells = cols.map(c => `<td class="num">${f3(b[c])}</td>`).join("");
-    const m = b.macro === best ? `<span class="best">${f3(b.macro)}</span>` : f3(b.macro);
-    return `<tr${dim}><td>${lab}</td><td>${ro}</td><td class="num">${b.seeds}</td>${cells}<td class="num">${m}</td></tr>`;
-  }).join("");
-})();
-
-/* ---- decomposition bars ---- */
-(function(){
-  const f = D.facts, max = f.ms_ind;
-  const rows = [
-    ["Independent, serial", f.ms_ind, "b-null", `${f.ms_ind} ms`],
-    ["+ batching", f.ms_batch_placeholder || null, "b-batch", null],
-    ["Shared prefix + batched", f.ms_shared, "b-share", `${f.ms_shared} ms`]
-  ];
-  const indb = D.sweep4.find(r => r.path === "independent_batch" && r.N === 32).ms;
-  const spec = [
-    ["Independent, serial", f.ms_ind, "b-null"],
-    ["Batched, nothing reused", indb, "b-batch"],
-    ["Shared prefix, batched", f.ms_shared, "b-share"]
-  ];
-  document.getElementById("decomp").innerHTML = spec.map(([lab,ms,cls]) =>
-    `<div class="drow"><span class="lab">${lab}</span>
-     <span class="bar ${cls}"><i style="width:${(ms/max*100).toFixed(1)}%"></i></span>
-     <span class="val">${ms} ms</span></div>`).join("") +
-    `<div class="drow"><span class="lab" style="color:var(--muted)">Attribution</span>
-     <span class="lab mono" style="flex:3 1 240px">
-       ${f.total}× total &nbsp;=&nbsp; <span style="color:var(--batch)">${f.batching}× batching</span>
-       &nbsp;×&nbsp; <span style="color:var(--share)">${f.sharing}× sharing</span></span></div>`;
-})();
-
-
-/* ---- the ordinary way, at the largest concurrency measured ---- */
-(function(){
-  const nmax = Math.max(...D.sweep4.map(r => r.N));
-  const at = p => D.sweep4.find(r => r.path === p && r.N === nmax).ms;
-  const rows = [
-    ["gen_compact_joint", "All questions in one prompt",
-     "the model writes a list; the questions see each other", false],
-    ["gen_one_token_each", "One request per question",
-     "one prompt each, one token generated", false],
-    ["independent", "One request per question, read the candidates",
-     "no generation, but nothing reused either", false],
-    ["prefix_share_batch", "Visual Jev",
-     "one visual encoding, question branches batched", true]
-  ];
-  const vals = rows.map(r => at(r[0]));
-  const max = Math.max(...vals), best = at("prefix_share_batch");
-  document.getElementById("vs").innerHTML = rows.map(([k, who, sub, ours], i) => {
-    const v = vals[i];
-    const rel = ours ? "" : `<em>${(v / best).toFixed(1)}× slower</em>`;
-    return `<div class="vsrow ${ours ? "ours" : ""}">
-      <span class="who"><b>${who}</b><span>${sub}</span></span>
-      <span class="track"><i style="width:${(v / max * 100).toFixed(1)}%"></i></span>
-      <span class="amt">${v} ms${rel}</span></div>`;
-  }).join("") +
-  `<div class="vsrow"><span class="who" style="color:var(--muted);font-size:12px">
-     Per question, ${nmax} questions on one image, same GPU and precision throughout.
-   </span><span></span><span></span></div>`;
-})();
-
-/* ---- latency explorer ---- */
-const state = { n: 32, model: "sweep4" };
+/* ---- execution-path explorer ---- */
+const state = { n: 32, m: "msq" };
 function seg(id, items, key){
   const el = document.getElementById(id);
   el.innerHTML = items.map(([v,l]) =>
@@ -2443,40 +2429,36 @@ function seg(id, items, key){
   });
 }
 function draw(){
-  const sw = D[state.model].filter(r => r.N === state.n);
-  const rows = PATHS.map(([k,lab,reuse,batch,tone]) => {
-    const r = sw.find(x => x.path === k); return r ? {lab, ms: r.ms, tone} : null;
-  }).filter(Boolean).sort((a,b) => a.ms - b.ms);
-  const W = 720, rowH = 38, padL = 176, padR = 74, padT = 26, padB = 30;
+  const rows = PATHS.map(([k,lab,tone]) => ({lab, tone, v: SRV[String(state.n)][k][state.m]}))
+    .sort((a,b) => a.v - b.v);
+  const W = 720, rowH = 38, padL = 196, padR = 74, padT = 26, padB = 30;
   const H = padT + rows.length * rowH + padB;
-  const max = Math.max(...rows.map(r => r.ms));
+  const max = Math.max(...rows.map(r => r.v));
   const scale = v => padL + (v / max) * (W - padL - padR);
-  const tone = t => t === "batch" ? "var(--batch)" : t === "share" ? "var(--share)" : "var(--null)";
+  const tone = t => t === "batch" ? "var(--batch)" : t === "share" ? "var(--share)" : t === "teal" ? "var(--teal)" : "var(--null)";
   const ticks = [0, max/2, max].map(v => Math.round(v));
   let s = `<g font-family="var(--mono)" font-size="11" fill="var(--muted)">` +
     ticks.map(t => `<text x="${scale(t)}" y="14" text-anchor="middle">${t}</text>
       <line x1="${scale(t)}" y1="20" x2="${scale(t)}" y2="${H-padB+4}" stroke="var(--rule-soft)" stroke-width="1"/>`).join("") +
-    `<text x="${(padL+W-padR)/2}" y="${H-6}" text-anchor="middle">milliseconds per question</text></g>`;
+    `<text x="${(padL+W-padR)/2}" y="${H-6}" text-anchor="middle">${MEASURES[state.m][1]}</text></g>`;
   rows.forEach((r,i) => {
-    const y = padT + i * rowH, bw = Math.max(scale(r.ms) - padL, 2);
+    const y = padT + i * rowH, bw = Math.max(scale(r.v) - padL, 2);
     s += `<text x="${padL-10}" y="${y+14}" text-anchor="end" font-family="var(--sans)" font-size="12.5"
             fill="var(--ink-2)">${r.lab}</text>
           <rect x="${padL}" y="${y+4}" width="${bw}" height="15" fill="${tone(r.tone)}"/>
           <text x="${padL+bw+8}" y="${y+16}" font-family="var(--mono)" font-size="12"
-            fill="var(--ink)">${r.ms}</text>`;
+            fill="var(--ink)">${r.v}</text>`;
   });
   document.getElementById("chart").setAttribute("viewBox", `0 0 ${W} ${H}`);
   document.getElementById("chart").innerHTML = s;
-  const fast = rows[0], slow = rows[rows.length-1];
+  const best = rows[0], worst = rows[rows.length-1];
   document.getElementById("cnote").textContent =
-    `${state.model === "sweep4" ? "Qwen3-VL-4B" : "Qwen3-VL-8B"}, N=${state.n}: ` +
-    `${fast.lab} at ${fast.ms} ms against ${slow.lab} at ${slow.ms} ms — ` +
-    `${(slow.ms/fast.ms).toFixed(1)}× between the best and worst path.`;
+    `N=${state.n}, ${MEASURES[state.m][0]}: ${best.lab} at ${best.v} against ${worst.lab} at ${worst.v}` +
+    (best.v > 0 ? ` — ${(worst.v/best.v).toFixed(1)}× between the best and worst path.` : ".");
 }
-seg("nseg", [[1,"1"],[2,"2"],[4,"4"],[8,"8"],[16,"16"],[32,"32"]], "n");
-seg("mseg", [["sweep4","4B"],["sweep8","8B"]], "model");
+seg("nseg", Object.keys(SRV).map(n => [n, n]), "n");
+seg("mseg", [["msq","Time"],["kv","KV memory"],["p95","p95 latency"]], "m");
 draw();
-
 
 /* ---- demo: one image, many questions ---- */
 (function(){
@@ -2510,41 +2492,6 @@ draw();
     }).join("");
   }
   render();
-})();
-
-/* ---- demo: evidence interventions ---- */
-(function(){
-  const T = (DEMOS.triples || []);
-  const host = document.getElementById("triples");
-  if (!T.length){ document.getElementById("evidence").remove(); return; }
-  const LABEL = {original:"Original", relevant:"Evidence removed", control:"Control, equal area"};
-  host.innerHTML = T.map(t => {
-    const cells = ["original","relevant","control"].map(a => {
-      const s = t.arms[a], wrong = s.pick !== t.gold;
-      const suff = s.suff == null ? "" :
-        `<span>sufficiency <b>${s.suff.toFixed(2)}</b></span>`;
-      return `<figure><img src="${s.img}" alt="${LABEL[a]}">
-        <div class="cap">${LABEL[a]}</div>
-        <div class="sig"><span class="${wrong?'wrong':''}">conf <b>${s.conf.toFixed(2)}</b></span>${suff}</div>
-        <div class="sig"><span class="${wrong?'wrong':''}">${t.opts[s.pick]}${wrong?" ✗":""}</span></div>
-      </figure>`;
-    }).join("");
-    return `<div class="triq">${t.q} <span class="mono">— gold: ${t.opts[t.gold]}</span></div>
-            <div class="tri">${cells}</div>`;
-  }).join("");
-})();
-
-/* ---- path table ---- */
-(function(){
-  const sw = D.sweep4.filter(r => r.N === 32);
-  document.getElementById("ptable").innerHTML = PATHS.map(([k,lab,reuse,batch]) => {
-    const r = sw.find(x => x.path === k); if (!r) return "";
-    const dim = k.startsWith("gen_") ? ' class="dim"' : "";
-    const v = k === "prefix_share_batch" ? `<span class="best">${r.ms}</span>` : r.ms;
-    return `<tr${dim}><td>${lab}</td><td>${reuse}</td><td>${batch}</td>
-      <td class="num">${v}</td><td class="num">${Math.round(1000/r.ms)}</td>
-      <td class="num">${r.gib.toFixed(1)}</td></tr>`;
-  }).join("");
 })();
 </script>
 

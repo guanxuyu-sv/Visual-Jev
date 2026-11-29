@@ -1,95 +1,60 @@
 """Generate the project page from result files and checked-in paper figures.
 
-Measured numbers come from the result files; the template holds markup and
-`__TOKENS__` where numbers go. Selected paper figures are copied as web images.
+Every number on the page that the paper also reports comes from the paper's
+own macros: the build runs code/reports/make_tables_v3.py on data/v3 and the
+template names each value as `{{vj:key}}` (or `{{pct:a/b}}` for a bar width).
+A key the paper does not define stops the build, so the page cannot drift from
+the paper. The hosted-API comparison comes from data/api_comparison.json and
+the demo from data/demos.json.
 """
 from __future__ import annotations
 
-import argparse, json, os, shutil, statistics as st, sys
+import argparse, json, os, re, shutil, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
 
 
-def load(reports: str):
-    j = lambda n: json.load(open(os.path.join(reports, n)))
-    return j("bench.json"), j("bench_8b.json"), j("benchmarks.json")
+def paper_macros(v3: str) -> dict[str, str]:
+    """Run the paper's table build on `v3` and return its named numbers."""
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([sys.executable, os.path.join(REPO, "code", "reports", "make_tables_v3.py"),
+                        "--results", v3, "--out_dir", tmp], check=True, stdout=subprocess.DEVNULL)
+        tex = open(os.path.join(tmp, "macros_v3.tex")).read()
+    vals = {}
+    for key, val in re.findall(r"\\@namedef\{VJ@(.+?)\}\{(.*)\}\s*$", tex, flags=re.M):
+        vals[key] = val.replace(r"\%", "%").replace("{,}", ",").replace(r"\,", " ")
+    return vals
 
 
-def build(reports: str, template: str, out: str, demos: str | None = None) -> None:
-    B, B8, M = load(reports)
-    sweep4 = [{"N": r["N"], "path": r["path"], "ms": round(r["per_question_ms"], 1),
-               "gib": round(r["peak_gib"], 2)} for r in B["sweep"]]
-    sweep8 = [{"N": r["N"], "path": r["path"], "ms": round(r["per_question_ms"], 1),
-               "gib": round(r["peak_gib"], 2)} for r in B8["sweep"]]
-    V = M["variants"]
+def fill(html: str, vj: dict[str, str]) -> str:
+    missing = []
 
-    def agg(pfx, key):
-        vals = []
-        for k in V:
-            if k.split("_s")[0] != pfx:
-                continue
-            e = V[k].get(key)
-            if e is None:
-                continue
-            vals.append(e["accuracy"] if isinstance(e, dict) else float(e))
-        return round(st.mean(vals), 4) if vals else None
+    def value(key):
+        if key not in vj:
+            missing.append(key)
+            return ""
+        return vj[key]
 
-    def raw(pfx, key):
-        """The same mean without display rounding.
+    def number(key):
+        return float(value(key).replace(",", "").rstrip("%") or "nan")
 
-        Ratios of small differences are not safe to take from the 4-decimal
-        values in the table: doing that gives 67 for the option-count factor
-        where the paper's macros give 65, and a page that disagrees with the
-        paper about its own measurement is worse than no page.
-        """
-        vals = [V[k][key]["accuracy"] if isinstance(V[k].get(key), dict) else float(V[k][key])
-                for k in V if k.split("_s")[0] == pfx and V[k].get(key) is not None]
-        return st.mean(vals) if vals else None
+    html = re.sub(r"\{\{vj:([^}]+)\}\}", lambda m: value(m.group(1)), html)
+    html = re.sub(r"\{\{pct:([^/}]+)/([^}]+)\}\}",
+                  lambda m: f"{100 * number(m.group(1)) / number(m.group(2)):.1f}%", html)
+    if missing:
+        raise SystemExit(f"the paper defines no number for: {sorted(set(missing))}")
+    return html
 
-    bench = {}
-    for pfx in ("B1", "a2", "a2k", "b2k", "mk", "b2", "B1_8b", "a2_8b"):
-        row = {"macro": agg(pfx, "macro_avg"),
-               "seeds": len([k for k in V if k.split("_s")[0] == pfx])}
-        for b in M["benchmarks"]:
-            row[b] = agg(pfx, b)
-        if row["macro"] is not None:
-            bench[pfx] = row
 
-    ms = lambda sw, p, n: next(r["ms"] for r in sw if r["path"] == p and r["N"] == n)
-    gib = lambda sw, p, n: next(r["gib"] for r in sw if r["path"] == p and r["N"] == n)
-    nmax = max(r["N"] for r in sweep4)
-    ind, shared = ms(sweep4, "independent", nmax), ms(sweep4, "prefix_share_batch", nmax)
-    indb = ms(sweep4, "independent_batch", nmax)
+def build(reports: str, v3: str, template: str, out: str, demos: str | None = None) -> None:
+    vj = paper_macros(v3)
 
-    def delta(x):
-        """A difference that came out exactly zero is reported as a word.
-
-        Written as +0.000 it reads like a measurement that landed just barely
-        on the positive side, which is a claim the number does not make; the
-        signed form is kept for every value that is actually non-zero.
-        """
-        return "0 drop" if round(x, 3) == 0 else f"{x:+.3f}"
-
-    facts = {
-        "total": round(ind / shared, 1), "batching": round(ind / indb, 1),
-        "sharing": round(indb / shared, 1), "ms_ind": ind, "ms_shared": shared,
-        "qps_ind": round(1000 / ind), "qps_shared": round(1000 / shared),
-        "ms_gen": ms(sweep4, "prefix_share_batch_gen", nmax),
-        "ms_n1_ind": ms(sweep4, "independent", 1),
-        "ms_n1_shared": ms(sweep4, "prefix_share_batch", 1),
-        "head_delta": round(bench["b2k"]["macro"] - bench["a2"]["macro"], 4),
-        "scale_delta": round(bench["a2_8b"]["macro"] - bench["a2"]["macro"], 4),
-        "scale_ms": ms(sweep8, "prefix_share_batch", nmax),
-        "scale_lat_pct": round((ms(sweep8, "prefix_share_batch", nmax) / shared - 1) * 100),
-        "scale_mem_pct": round((gib(sweep8, "prefix_share_batch", nmax)
-                                / gib(sweep4, "prefix_share_batch", nmax) - 1) * 100),
-        "suff_delta": round(bench["mk"]["macro"] - bench["b2k"]["macro"], 4),
-        "slot_delta": round(bench["b2"]["TextVQA-Choice"] - bench["b2k"]["TextVQA-Choice"], 4),
-        # the same corpus change, measured on each readout
-        "kcover_head": round(bench["b2k"]["macro"] - bench["b2"]["macro"], 4),
-        "kcover_lm": round(bench["a2k"]["macro"] - bench["a2"]["macro"], 4),
-        "kcover_ratio": round(abs(raw("b2k", "macro_avg") - raw("b2", "macro_avg"))
-                              / max(1e-9, abs(raw("a2k", "macro_avg")
-                                              - raw("a2", "macro_avg")))),
-    }
+    # the execution-path explorer: one group at a time, per path and N
+    srv = {n: {p: {m: float(vj[f"srv.{p}.cold.{n}.{m}"].replace(",", ""))
+                   for m in ("msq", "kv", "p95")}
+               for p in ("S0", "S1", "S2", "S3")}
+           for n in ("1", "8", "32")}
 
     demo_blob = "{}"
     if demos and os.path.exists(demos):
@@ -125,66 +90,40 @@ def build(reports: str, template: str, out: str, demos: str | None = None) -> No
         "__API_4B_PCT__": f'{100 * by["M1"]["accuracy"]["macro"]:.1f}',
         "__API_GAIN_JEV__": f'{api["headline_comparison"]["gains_pp"]["API_jev"]:.2f}',
         "__API_GAIN_OPENAI__": f'{api["headline_comparison"]["gains_pp"]["API_luna"]:.2f}',
-        "__API_8B__": f'{by["M1_8b"]["accuracy"]["macro"]:.3f}',
-        "__API_JEV__": f'{by["API_jev"]["accuracy"]["macro"]:.3f}',
-        "__API_LUNA__": f'{by["API_luna"]["accuracy"]["macro"]:.3f}',
-        "__API_JEV_REPEAT__": f'{100 * by["API_jev"]["repeat_top_changed"]["tallyqa"]:.1f}',
         "__API_PROTOCOL__": api["protocol"],
         "__DEMOS__": demo_blob,
-        "__DATA__": json.dumps({"sweep4": sweep4, "sweep8": sweep8, "bench": bench,
-                                "seen": M["seen_in_training"], "facts": facts},
-                               separators=(",", ":")),
-        "__TOTAL__": str(facts["total"]),
-        "__HEAD__": delta(facts["head_delta"]),
-        "__SUFF__": delta(facts["suff_delta"]),
-        "__SCALE__": delta(facts["scale_delta"]),
-        "__SLOT__": delta(facts["slot_delta"]),
-        "__KCOVER_HEAD__": f'{facts["kcover_head"]:+.3f}',
-        "__KCOVER_LM__": delta(facts["kcover_lm"]),
-        "__KCOVER_RATIO__": str(facts["kcover_ratio"]),
-        "__SCALE_LAT__": str(facts["scale_lat_pct"]),
-        "__SCALE_MEM__": str(facts["scale_mem_pct"]),
-        "__MS_GEN__": str(facts["ms_gen"]),
-        "__MS_SHARED__": str(facts["ms_shared"]),
-        "__MS_IND__": str(facts["ms_ind"]),
-        "__MS_N1_SHARED__": str(facts["ms_n1_shared"]),
-        "__MS_N1_IND__": str(facts["ms_n1_ind"]),
-        "__M_B1__": f'{bench["B1"]["macro"]:.3f}',
-        "__M_B2K__": f'{bench["b2k"]["macro"]:.3f}',
-        "__M_A2__": f'{bench["a2"]["macro"]:.3f}',
+        "__SRV__": json.dumps(srv, separators=(",", ":")),
     }
     html = open(template).read()
     for k, v in subs.items():
         html = html.replace(k, v)
-    left = [t for t in subs if t in html]
+    left = sorted(set(re.findall(r"__[A-Z0-9_]+__", html)))
     if left:
         raise SystemExit(f"unsubstituted tokens remain: {left}")
-    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    html = fill(html, vj)
+    out_dir = os.path.dirname(out) or "."
+    os.makedirs(out_dir, exist_ok=True)
     open(out, "w").write(html)
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    figures = os.path.join(repo_root, "assets", "figures")
-    for asset in (
-        "multi_question_inference.gif", "multi_question_inference.png",
-        "architecture.png", "paper_frontier.png", "paper_sweep.png",
-        "paper_sufficiency.png",
-        "api_comparison.svg", "api_comparison.png", "api_comparison_mobile.svg",
-    ):
-        shutil.copy2(os.path.join(figures, asset), os.path.join(os.path.dirname(out) or ".", asset))
-    shutil.copytree(os.path.join(repo_root, "assets", "brand"),
-                    os.path.join(os.path.dirname(out) or ".", "brand"), dirs_exist_ok=True)
-    print(f"wrote {out} ({len(html)} bytes)")
-    print(f"  {facts['total']}x = {facts['batching']}x batching "
-          f"x {facts['sharing']}x sharing | head {facts['head_delta']:+.3f}")
+    figures = os.path.join(REPO, "assets", "figures")
+    for asset in ("multi_question_inference.gif", "multi_question_inference.png", "architecture.png",
+                  "serving.png", "api_comparison.svg", "api_comparison.png", "api_comparison_mobile.svg"):
+        shutil.copy2(os.path.join(figures, asset), os.path.join(out_dir, asset))
+    for fig in ("v3_fig1_reliability.png", "v3_fig2_risk_coverage.png"):
+        shutil.copy2(os.path.join(v3, "figures_tl", fig), os.path.join(out_dir, fig))
+    shutil.copytree(os.path.join(REPO, "assets", "brand"), os.path.join(out_dir, "brand"), dirs_exist_ok=True)
+    print(f"wrote {out} ({len(html)} bytes, {len(vj)} paper numbers available)")
 
 
 if __name__ == "__main__":
-    here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
-    ap.add_argument("--reports", default=os.path.join(here, "..", "reports", "results"))
-    ap.add_argument("--template", default=os.path.join(here, "template.html"))
+    ap.add_argument("--reports", default=os.path.join(REPO, "data"),
+                    help="directory holding api_comparison.json")
+    ap.add_argument("--v3", default=os.path.join(REPO, "data", "v3"),
+                    help="the scored results behind the current paper version")
+    ap.add_argument("--template", default=os.path.join(HERE, "template.html"))
     # docs/ is what GitHub Pages serves with no further configuration
-    ap.add_argument("--out", default=os.path.join(here, "..", "docs", "index.html"))
-    ap.add_argument("--demos", default=os.path.join(here, "..", "reports", "results", "demos.json"),
-                    help="real predictions and images for the demo sections")
+    ap.add_argument("--out", default=os.path.join(REPO, "docs", "index.html"))
+    ap.add_argument("--demos", default=os.path.join(REPO, "data", "demos.json"),
+                    help="real predictions and images for the demo section")
     a = ap.parse_args()
-    build(a.reports, a.template, a.out, a.demos)
+    build(a.reports, a.v3, a.template, a.out, a.demos)
